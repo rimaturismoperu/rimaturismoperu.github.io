@@ -23,11 +23,32 @@
         </div>
         <form id="login-form" novalidate>
           <label>Correo autorizado<input id="login-email" name="email" type="email" autocomplete="username" required /></label>
-          <label>Contraseña<input id="login-password" name="password" type="password" autocomplete="current-password" minlength="16" required /></label>
+          <div class="password-field">
+            <label for="login-password">Contraseña</label>
+            <div>
+              <input id="login-password" name="password" type="password" autocomplete="current-password" minlength="16" required />
+              <button class="button button--quiet" id="password-visibility" type="button" aria-label="Mostrar contraseña" aria-controls="login-password" aria-pressed="false">Mostrar</button>
+            </div>
+          </div>
           <button class="button button--primary" type="submit">Ingresar</button>
+          <button class="text-button" type="button" id="forgot-password" hidden>Olvidé mi contraseña</button>
           <p class="form-message" id="login-message" role="status"></p>
         </form>
-        <p class="security-note">No existe recuperación automática. Guarda las credenciales en un lugar seguro y no las compartas por chat.</p>
+        <form id="recover-password-form" hidden>
+          <label>Correo autorizado<input name="email" type="email" autocomplete="username" required /></label>
+          <button class="button button--primary" type="submit">Enviar enlace de recuperación</button>
+          <p class="form-message" id="recovery-message" role="status"></p>
+          <button class="text-button" type="button" data-back-to-login>Volver al inicio de sesión</button>
+        </form>
+        <form id="reset-password-form" hidden>
+          <p>Elige una contraseña nueva de al menos 16 caracteres.</p>
+          <label>Contraseña nueva<input name="password" type="password" autocomplete="new-password" minlength="16" maxlength="256" required /></label>
+          <label>Repite la contraseña<input name="confirmation" type="password" autocomplete="new-password" minlength="16" maxlength="256" required /></label>
+          <button class="button button--primary" type="submit">Restablecer contraseña</button>
+          <p class="form-message" id="reset-message" role="status"></p>
+          <button class="text-button" type="button" data-back-to-login>Volver al inicio de sesión</button>
+        </form>
+        <p class="security-note">Guarda las credenciales en un lugar seguro.</p>
         <a class="back-link" href="../index.html">← Volver a la página pública</a>
       </div>
     </section>
@@ -45,6 +66,7 @@
           <div class="tour-list" id="tour-list"></div>
           <button class="sidebar-link" id="contact-settings-button" type="button"><span>⚙</span><span><strong>Contacto</strong><small>WhatsApp y correo</small></span></button>
           <button class="sidebar-link" id="stats-button" type="button"><span aria-hidden="true">↗</span><span><strong>Estadísticas</strong><small>Visitas, regiones y WhatsApp</small></span></button>
+          <button class="sidebar-link" id="password-settings-button" type="button" hidden><span><strong>Seguridad</strong><small>Cambiar contraseña</small></span></button>
         </aside>
 
         <section class="workspace">
@@ -96,6 +118,19 @@
               <div class="stats-grid" id="stats-breakdowns"></div>
             </div>
           </section>
+
+          <form class="editor" id="password-editor" hidden>
+            <div class="editor__header"><div><h1>Cambiar contraseña</h1><p>La nueva contraseña debe tener al menos 16 caracteres.</p></div></div>
+            <fieldset>
+              <legend>Acceso al panel</legend>
+              <label>Contraseña actual<input name="currentPassword" type="password" autocomplete="current-password" required /></label>
+              <div class="form-grid form-grid--two">
+                <label>Contraseña nueva<input name="password" type="password" autocomplete="new-password" minlength="16" maxlength="256" required /></label>
+                <label>Repite la contraseña<input name="confirmation" type="password" autocomplete="new-password" minlength="16" maxlength="256" required /></label>
+              </div>
+            </fieldset>
+            <div class="editor__footer"><p class="form-message" id="change-password-message" role="status"></p><button class="button button--primary" type="submit">Cambiar contraseña</button></div>
+          </form>
 
           <form class="editor" id="contact-editor" hidden>
             <div class="editor__header"><div><p class="eyebrow">Configuración</p><h1>Contacto oficial</h1><p>Estos datos se actualizarán en toda la página y en todos los botones.</p></div></div>
