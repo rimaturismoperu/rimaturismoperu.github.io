@@ -5,6 +5,6 @@
   "scripts": {
     "generate": "node scripts/generate-site.mjs",
     "build:worker": "node scripts/build-worker.mjs",
-    "check": "node scripts/check-site.mjs && node scripts/check-worker.mjs"
+    "check": "node scripts/check-site.mjs && node scripts/check-worker.mjs && node scripts/check-mobile-logic.mjs"
   }
 }
