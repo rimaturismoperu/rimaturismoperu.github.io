@@ -1,4 +1,8 @@
 import worker from "../worker/worker.js";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { DatabaseSync } from "node:sqlite";
+import { PUBLIC_ORIGIN, MAX_MEDIA_BYTES } from "../lib/site-builder.js";
 
 const encoder = new TextEncoder();
 const password = "Prueba-Segura-2026";
@@ -14,8 +18,8 @@ const env = {
   REPO_OWNER: "rimaturismoperu",
   REPO_NAME: "rimaturismoperu.github.io",
   BRANCH: "main",
-  ALLOWED_ORIGIN: "https://rimaturismo-peru.pages.dev",
-  PUBLIC_SITE_URL: "https://rimaturismo-peru.pages.dev",
+  ALLOWED_ORIGIN: "https://rimaturismoperu.pages.dev",
+  PUBLIC_SITE_URL: PUBLIC_ORIGIN,
 };
 
 const allowedOrigin = { Origin: env.ALLOWED_ORIGIN, "Content-Type": "application/json" };
@@ -33,17 +37,50 @@ const session = await correct.json();
 if (correct.status !== 200 || !session.token) throw new Error("El Worker no creó una sesión válida.");
 
 const originalFetch = globalThis.fetch;
-let uploadedPath = "";
+const realPNG = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4, 5, 6]);
+const realMP4 = new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112, 105, 115, 111, 109, 1, 2, 3, 4]);
+const db = new DatabaseSync(":memory:");
+db.exec(await readFile(new URL("../worker/stats-schema.sql", import.meta.url), "utf8"));
+db.exec(await readFile(new URL("../worker/admin-access-schema.sql", import.meta.url), "utf8"));
+env.RIMA_STATS = {
+  prepare(sql) {
+    return { bind(...values) {
+      const numbered = Object.fromEntries(values.map((value, i) => [i + 1, value]));
+      const args = /\?\d/.test(sql) ? [numbered] : values;
+      const stmt = db.prepare(sql);
+      return {
+        first: async () => stmt.get(...args),
+        run: async () => ({ meta: stmt.run(...args) }),
+        all: () => ({ results: stmt.all(...args) }),
+      };
+    } };
+  },
+  async batch(queries) { return queries.map((query) => query.all()); },
+};
+const catalog = { site: { email: "panel@rimaturismo.pe" }, tours: [{ slug: "punta-olimpica-y-chacas", name: "Chacas", description: "Recorrido", cardDescription: "Chacas", category: "conchucos", images: [] }] };
+const template = await readFile(new URL("../index.html", import.meta.url), "utf8");
+let usage = 1234;
+const writes = [];
+const entries = [];
 globalThis.fetch = async (url, options = {}) => {
   const address = String(url);
+  const response = (value) => Response.json(value);
+  const body = options.body ? JSON.parse(options.body) : {};
   if (address.includes("/contents/data/content.json")) {
-    const content = Buffer.from(JSON.stringify({ site: { email: "panel@rimaturismo.pe" }, tours: [] })).toString("base64");
-    return new Response(JSON.stringify({ content }), { status: 200, headers: { "Content-Type": "application/json" } });
+    const content = Buffer.from(JSON.stringify(catalog)).toString("base64");
+    return response({ content, sha: "catalog-start" });
   }
-  if (address.includes("/contents/assets/uploads/") && options.method === "PUT") {
-    uploadedPath = address;
-    return new Response(JSON.stringify({ content: { sha: "foto" } }), { status: 201, headers: { "Content-Type": "application/json" } });
+  if (address.includes("/contents/index.html")) return response({ content: Buffer.from(template).toString("base64"), sha: "template" });
+  if (address.endsWith("/git/ref/heads/main")) return response({ object: { sha: "head" } });
+  if (address.endsWith("/git/commits/head")) return response({ tree: { sha: "tree" } });
+  if (address.endsWith("/git/trees/tree?recursive=1")) return response({ tree: [{ type: "blob", path: "assets/existing.jpg", sha: "existing", size: usage }, { type: "blob", path: "assets/tours/pomallucay-01.webp", sha: "fixed-image", size: 0 }] });
+  if (address.endsWith("/git/blobs")) { writes.push(body); return response({ sha: "blob-" + writes.length }); }
+  if (address.endsWith("/git/trees")) { entries.push(...body.tree); return response({ sha: "new-tree" }); }
+  if (address.endsWith("/git/commits")) {
+    assert.deepEqual(body.parents, ["head"]);
+    return response({ sha: "committed" });
   }
+  if (address.endsWith("/git/refs/heads/main")) { assert.equal(body.force, false); return response({ ok: true }); }
   return new Response(JSON.stringify({ message: "Ruta simulada no encontrada" }), { status: 404, headers: { "Content-Type": "application/json" } });
 };
 
@@ -53,14 +90,41 @@ try {
   const content = await contentResponse.json();
   if (contentResponse.status !== 200 || content.state.site.baseUrl !== env.PUBLIC_SITE_URL) throw new Error("El panel no aplicó la dirección pública al SEO.");
 
-  const imageResponse = await worker.fetch(new Request("https://panel.example/api/image", {
-    method: "POST",
-    headers: authenticatedHeaders,
-    body: JSON.stringify({ path: "assets/uploads/prueba.webp", base64: "AA==" }),
-  }), env);
-  if (imageResponse.status !== 200 || !uploadedPath.endsWith("/contents/assets/uploads/prueba.webp")) throw new Error("Falló la carga segura de imágenes.");
+  const request = (path, data = {}, extra = {}) => worker.fetch(new Request("https://panel.example" + path, { ...data, headers: { ...authenticatedHeaders, Origin: PUBLIC_ORIGIN, ...extra } }), env);
+  assert.equal(content.catalogSha, "catalog-start");
+  const unauthenticated = await worker.fetch(new Request("https://panel.example/api/stats"), env);
+  assert.equal(unauthenticated.status, 401);
+  for (const [mime, bytes, extension] of [["image/png", realPNG, ".png"], ["video/mp4", realMP4, ".mp4"]]) {
+    const response = await request("/api/media?tour=chacas&name=original", { method: "POST", body: bytes }, { "Content-Type": mime });
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.ok((await response.json()).path.endsWith(extension));
+    assert.deepEqual(new Uint8Array(Buffer.from(writes.at(-1).content, "base64")), bytes);
+  }
+  assert.equal((await request("/api/media", { method: "POST", body: realPNG }, { "Content-Type": "video/mp4" })).status, 415);
+  assert.equal((await request("/api/media", { method: "POST", body: new Uint8Array(4 * 1024 * 1024 + 1) }, { "Content-Type": "image/png" })).status, 413);
+  usage = MAX_MEDIA_BYTES - 1;
+  assert.equal((await request("/api/media", { method: "POST", body: realPNG }, { "Content-Type": "image/png" })).status, 413);
+  const publish = (catalogSha) => request("/api/publish", { method: "POST", body: JSON.stringify({ state: content.state, catalogSha }) });
+  assert.equal((await publish("catalog-sha-obsoleto")).status, 409);
+  assert.equal((await publish("catalog-start")).status, 200);
+  assert.ok(entries.some((entry) => entry.path === "catalogo/tours-en-chacas.html"), "Publicar conserva los catálogos SEO.");
+  assert.ok(entries.some((entry) => entry.path === "turismo-responsable.html"), "Publicar conserva el afiche y la página.");
+  const event = (tipo, route = "/tours/punta-olimpica-y-chacas", options = {}) => {
+    const req = new Request("https://panel.example/api/stats/event", { method: "POST", headers: { Origin: PUBLIC_ORIGIN, "Content-Type": "text/plain", ...options }, body: JSON.stringify({ tipo, ruta: route, fuente: "busqueda" }) });
+    Object.defineProperty(req, "cf", { value: { country: "PE", regionCode: "ANC" } });
+    return worker.fetch(req, env);
+  };
+  assert.equal((await event("vista")).status, 204);
+  assert.equal((await event("whatsapp")).status, 204);
+  await event("vista", "/admin");
+  await event("vista", "/", { "Sec-GPC": "1" });
+  const report = await (await request("/api/stats?periodo=hoy")).json();
+  assert.deepEqual(report.totals, { views: 1, clicks: 1 });
+  assert.deepEqual(report.regions, [{ label: "Áncash", views: 1, clicks: 1 }]);
+  assert.deepEqual(report.channels, [{ label: "Buscadores", views: 1, clicks: 1 }]);
 } finally {
   globalThis.fetch = originalFetch;
+  db.close();
 }
 
-console.log("Pruebas del panel correctas: origen, contraseña, sesión, SEO y carga de imágenes verificados.");
+console.log("Worker: sesión, CORS, edición concurrente, publicación, originales en bytes, tope 1 GB y estadísticas verificadas localmente.");
