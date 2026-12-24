@@ -1,4 +1,6 @@
-import { buildAll, normalizeState } from "../lib/site-builder.js";
+import { buildAll, normalizeState, PUBLIC_ORIGIN, MAX_MEDIA_BYTES } from "../lib/site-builder.js";
+import { writeStats, readStats } from "./stats.js";
+import { keepLegacyImage, keepOriginalMedia, storageBytes } from "./media.js";
 
 const encoder = new TextEncoder();
 const loginAttempts = new Map();
@@ -15,20 +17,34 @@ export default {
 
     try {
       verifyConfiguration(env);
-      const allowedOrigin = String(env.ALLOWED_ORIGIN || "").replace(/\/$/, "");
-      if (origin && origin.replace(/\/$/, "") !== allowedOrigin) {
+      if (origin && !allowedOrigins(env).has(origin)) {
         throw httpError(403, "Origen no autorizado.");
       }
       const url = new URL(request.url);
       if (url.pathname === "/api/health" && request.method === "GET") return json({ ok: true }, 200, cors);
+      if (url.pathname === "/api/stats/event" && request.method === "POST") return await writeStats(request, env, cors, { readJson });
       if (url.pathname === "/api/login" && request.method === "POST") return await login(request, env, cors);
-      const session = await requireSession(request, env);
-      if (url.pathname === "/api/content" && request.method === "GET") {
-        const state = normalizeState(JSON.parse(await getRepoText(env, "data/content.json")));
-        state.site.baseUrl = publicSiteUrl(env);
-        return json({ state, adminEmail: session.email }, 200, cors);
+      if (url.pathname.startsWith("/api/password/") && origin !== PUBLIC_ORIGIN) throw httpError(403, "Origen no autorizado.");
+      if (url.pathname === "/api/password/status" && request.method === "GET") {
+        return json({ canChange: Boolean(env.RIMA_STATS), canRecover: canEmailReset(env) }, 200, cors);
       }
-      if (url.pathname === "/api/image" && request.method === "POST") return await uploadImage(request, env, cors);
+      if (url.pathname === "/api/password/recovery" && request.method === "POST") return await sendRecoveryLink(request, env, cors);
+      if (url.pathname === "/api/password/reset" && request.method === "POST") return await resetPassword(request, env, cors);
+      const session = await requireSession(request, env);
+      if (url.pathname === "/api/password/change" && request.method === "POST") return await changePassword(request, env, cors, session);
+      if (url.pathname === "/api/content" && request.method === "GET") {
+        const catalog = await getRepoFile(env, "data/content.json");
+        const state = normalizeState(JSON.parse(catalog.text));
+        state.site.baseUrl = publicSiteUrl(env);
+        return json({ state, catalogSha: catalog.sha, adminEmail: session.email }, 200, cors);
+      }
+      if (url.pathname === "/api/image" && request.method === "POST") return await keepLegacyImage(request, env, cors, MAX_IMAGE_BODY_BYTES, mediaServices);
+      if (url.pathname === "/api/media" && request.method === "POST") return await keepOriginalMedia(request, env, cors, url, mediaServices);
+      if (url.pathname === "/api/storage" && request.method === "GET") {
+        const snapshot = await readRepoTree(env);
+        return json({ ok: true, usedBytes: storageBytes(snapshot.tree), maximumBytes: MAX_MEDIA_BYTES }, 200, cors);
+      }
+      if (url.pathname === "/api/stats" && request.method === "GET") return await readStats(url, env, cors, { json });
       if (url.pathname === "/api/publish" && request.method === "POST") return await publish(request, env, cors);
       return json({ error: "Ruta no encontrada." }, 404, cors);
     } catch (error) {
@@ -40,6 +56,8 @@ export default {
   },
 };
 
+const mediaServices = { httpError, readJson, base64ToBytes, readRepoTree, github, commitToRepo, json };
+
 function verifyConfiguration(env) {
   const required = ["ADMIN_EMAIL", "ADMIN_PASSWORD_HASH", "SESSION_SECRET", "GITHUB_TOKEN", "REPO_OWNER", "REPO_NAME", "BRANCH", "ALLOWED_ORIGIN", "PUBLIC_SITE_URL"];
   const missing = required.filter((name) => !env[name]);
@@ -47,21 +65,19 @@ function verifyConfiguration(env) {
   publicSiteUrl(env);
 }
 
-function publicSiteUrl(env) {
-  let url;
-  try { url = new URL(String(env.PUBLIC_SITE_URL || "")); }
-  catch { throw httpError(500, "PUBLIC_SITE_URL no contiene una dirección válida."); }
-  if (url.protocol !== "https:" || url.pathname !== "/" || url.search || url.hash) {
-    throw httpError(500, "PUBLIC_SITE_URL debe ser la dirección https principal del sitio, sin rutas adicionales.");
-  }
-  return url.origin;
+function publicSiteUrl() {
+  return PUBLIC_ORIGIN;
+}
+
+function allowedOrigins(env) {
+  return new Set([PUBLIC_ORIGIN, String(env?.ALLOWED_ORIGIN || "").replace(/\/$/, "")].filter(Boolean));
 }
 
 function corsHeaders(origin, env) {
   const allowed = String(env?.ALLOWED_ORIGIN || "").replace(/\/$/, "");
   const normalized = origin.replace(/\/$/, "");
   return {
-    "Access-Control-Allow-Origin": normalized && normalized === allowed ? origin : allowed,
+    "Access-Control-Allow-Origin": normalized && allowedOrigins(env).has(normalized) ? origin : allowed,
     "Access-Control-Allow-Headers": "Authorization, Content-Type",
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
     "Access-Control-Max-Age": "86400",
@@ -97,25 +113,124 @@ async function login(request, env, cors) {
   if (now - attempt.start > 15 * 60 * 1000) { attempt.count = 0; attempt.start = now; }
   if (attempt.count >= 8) throw httpError(429, "Demasiados intentos. Espera 15 minutos antes de volver a intentar.");
 
-  const body = await readJson(request);
+  const body = (await readJson(request, 4096)) || {};
   const emailMatches = constantTimeEqual(String(body.email || "").trim().toLowerCase(), String(env.ADMIN_EMAIL).trim().toLowerCase());
-  const passwordMatches = await verifyPassword(String(body.password || ""), env.ADMIN_PASSWORD_HASH, env.SESSION_SECRET);
+  const credential = await readAdminCredential(env);
+  const candidate = typeof body.password === "string" && body.password.length <= 1024 ? body.password : "";
+  const passwordMatches = await verifyPassword(candidate, credential.passwordHash, env.SESSION_SECRET);
   if (!emailMatches || !passwordMatches) {
     attempt.count += 1;
     loginAttempts.set(ip, attempt);
     throw httpError(401, "Correo o contraseña incorrectos.");
   }
   loginAttempts.delete(ip);
-  const token = await createSession({ email: String(env.ADMIN_EMAIL).trim().toLowerCase(), exp: Math.floor(Date.now() / 1000) + SESSION_SECONDS }, env.SESSION_SECRET);
+  const token = await issueAdminSession(env, credential.revision);
   return json({ token, expiresIn: SESSION_SECONDS }, 200, cors);
 }
 
 async function verifyPassword(password, stored, secret) {
   const parts = String(stored || "").split("$");
+  if (parts.length === 3 && parts[0] === "hmac-sha256-salted") {
+    return constantTimeEqual(await sign(`password:${parts[1]}:${password}`, secret), parts[2]);
+  }
   if (parts.length !== 2 || parts[0] !== "hmac-sha256") return false;
   const expected = parts[1];
   const calculated = await sign(`password:${password}`, secret);
   return constantTimeEqual(calculated, expected);
+}
+
+function adminEmail(env) {
+  return String(env.ADMIN_EMAIL).trim().toLowerCase();
+}
+
+async function readAdminCredential(env) {
+  const row = env.RIMA_STATS
+    ? await env.RIMA_STATS.prepare("SELECT password_hash, revision FROM rima_admin_access WHERE email = ?").bind(adminEmail(env)).first()
+    : null;
+  return { passwordHash: row?.password_hash || env.ADMIN_PASSWORD_HASH, revision: Number(row?.revision || 0) };
+}
+
+function issueAdminSession(env, revision) {
+  return createSession({ email: adminEmail(env), revision, exp: Math.floor(Date.now() / 1000) + SESSION_SECONDS }, env.SESSION_SECRET);
+}
+
+async function newPasswordHash(password, secret) {
+  if (typeof password !== "string" || password.length < 16 || password.length > 256) {
+    throw httpError(400, "Usa una contraseña de entre 16 y 256 caracteres.");
+  }
+  const salt = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(16)));
+  const digest = await sign(`password:${salt}:${password}`, secret);
+  return `hmac-sha256-salted$${salt}$${digest}`;
+}
+
+async function changePassword(request, env, cors, session) {
+  if (!env.RIMA_STATS) throw httpError(503, "El cambio de contraseña aún no está disponible.");
+  const body = (await readJson(request, 4096)) || {};
+  const { passwordHash, revision } = await readAdminCredential(env);
+  const current = typeof body.currentPassword === "string" && body.currentPassword.length <= 1024 ? body.currentPassword : "";
+  if (revision !== Number(session.revision || 0)) throw httpError(409, "Tu acceso cambió. Vuelve a ingresar.");
+  if (!current || !await verifyPassword(current, passwordHash, env.SESSION_SECRET)) throw httpError(400, "La contraseña actual es incorrecta.");
+  if (current === body.password) throw httpError(400, "Elige una contraseña distinta a la actual.");
+  const hash = await newPasswordHash(body.password, env.SESSION_SECRET);
+  const saved = await env.RIMA_STATS.prepare(`
+    INSERT INTO rima_admin_access (email, password_hash, revision) VALUES (?, ?, 1)
+    ON CONFLICT(email) DO UPDATE SET password_hash = excluded.password_hash, revision = rima_admin_access.revision + 1,
+      recovery_digest = NULL, recovery_expires = 0
+    WHERE rima_admin_access.revision = ?
+  `).bind(adminEmail(env), hash, revision).run();
+  if (saved.meta.changes !== 1) throw httpError(409, "Tu acceso cambió. Vuelve a ingresar.");
+  return json({ ok: true, token: await issueAdminSession(env, revision + 1) }, 200, cors);
+}
+
+function canEmailReset(env) {
+  return Boolean(env.RIMA_STATS && env.RIMA_EMAIL?.send && env.RIMA_MAIL_FROM);
+}
+
+async function recoveryDigest(token) {
+  return bytesToBase64Url(new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(token))));
+}
+
+async function sendRecoveryLink(request, env, cors) {
+  if (!canEmailReset(env)) throw httpError(503, "La recuperación por correo aún no está disponible.");
+  const accepted = () => json({ ok: true }, 200, cors);
+  const { email } = (await readJson(request, 1024)) || {};
+  const account = adminEmail(env);
+  if (typeof email !== "string" || email.trim().toLowerCase() !== account) return accepted();
+  const token = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(32)));
+  const digest = await recoveryDigest(token);
+  const now = Math.floor(Date.now() / 1000);
+  const issued = await env.RIMA_STATS.prepare(`
+    INSERT INTO rima_admin_access (email, recovery_digest, recovery_expires, recovery_next) VALUES (?, ?, ?, ?)
+    ON CONFLICT(email) DO UPDATE SET recovery_digest = excluded.recovery_digest,
+      recovery_expires = excluded.recovery_expires, recovery_next = excluded.recovery_next
+    WHERE rima_admin_access.recovery_next <= ?
+  `).bind(account, digest, now + 900, now + 300, now).run();
+  if (issued.meta.changes === 1) {
+    const link = `${PUBLIC_ORIGIN}/admin/#restablecer=${token}`;
+    try {
+      await env.RIMA_EMAIL.send({ from: env.RIMA_MAIL_FROM, to: account,
+        subject: "Restablece tu contraseña de Rima Turismo Perú",
+        text: `Usa este enlace para elegir una contraseña nueva para el panel de Rima Turismo Perú. Es válido por 15 minutos y se puede usar una sola vez.\n\n${link}\n\nSi no solicitaste el cambio, puedes ignorar este mensaje.` });
+    } catch {
+      await env.RIMA_STATS.prepare("UPDATE rima_admin_access SET recovery_digest = NULL, recovery_expires = 0, recovery_next = 0 WHERE email = ? AND recovery_digest = ?").bind(account, digest).run();
+      console.warn("El proveedor de correo rechazó el envío de recuperación.");
+    }
+  }
+  return accepted();
+}
+
+async function resetPassword(request, env, cors) {
+  if (!env.RIMA_STATS) throw httpError(503, "La recuperación de contraseña aún no está disponible.");
+  const { token, password } = (await readJson(request, 4096)) || {};
+  const invalid = () => httpError(400, "Este enlace ya no es válido. Solicita otro desde el panel.");
+  if (typeof token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(token)) throw invalid();
+  const hash = await newPasswordHash(password, env.SESSION_SECRET);
+  const saved = await env.RIMA_STATS.prepare(`
+    UPDATE rima_admin_access SET password_hash = ?, revision = revision + 1, recovery_digest = NULL, recovery_expires = 0
+    WHERE email = ? AND recovery_digest = ? AND recovery_expires > ?
+  `).bind(hash, adminEmail(env), await recoveryDigest(token), Math.floor(Date.now() / 1000)).run();
+  if (saved.meta.changes !== 1) throw invalid();
+  return json({ ok: true }, 200, cors);
 }
 
 async function createSession(payload, secret) {
@@ -133,7 +248,9 @@ async function requireSession(request, env) {
   if (!constantTimeEqual(provided, expected)) throw httpError(401, "La sesión no es válida. Vuelve a ingresar.");
   let payload;
   try { payload = JSON.parse(new TextDecoder().decode(base64UrlToBytes(encoded))); } catch { throw httpError(401, "La sesión no es válida. Vuelve a ingresar."); }
-  if (payload.exp < Math.floor(Date.now() / 1000) || payload.email !== String(env.ADMIN_EMAIL).trim().toLowerCase()) throw httpError(401, "La sesión venció. Vuelve a ingresar.");
+  if (!Number.isFinite(payload?.exp) || payload.exp < Math.floor(Date.now() / 1000) || payload.email !== adminEmail(env)) throw httpError(401, "La sesión venció. Vuelve a ingresar.");
+  const credential = await readAdminCredential(env);
+  if (Number(payload.revision || 0) !== credential.revision) throw httpError(401, "Tu contraseña cambió. Vuelve a ingresar.");
   return payload;
 }
 
@@ -185,14 +302,18 @@ async function publish(request, env, cors) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(state.site.email)) throw httpError(400, "El correo electrónico no es válido.");
   if (!state.tours.length) throw httpError(400, "Debe existir al menos una experiencia.");
 
-  const [oldText, indexTemplate] = await Promise.all([getRepoText(env, "data/content.json"), getRepoText(env, "index.html")]);
-  const oldState = normalizeState(JSON.parse(oldText));
-  const { files } = buildAll(indexTemplate, state);
-  const head = await github(env, `/git/ref/heads/${encodeURIComponent(env.BRANCH)}`);
-  const headSha = head.object.sha;
-  const commit = await github(env, `/git/commits/${headSha}`);
-  const tree = await github(env, `/git/trees/${commit.tree.sha}?recursive=1`);
-  const existing = new Map((tree.tree || []).filter((item) => item.type === "blob").map((item) => [item.path, item.sha]));
+  const snapshot = await readRepoTree(env);
+  const [oldCatalog, indexTemplate] = await Promise.all([getRepoFile(env, "data/content.json", snapshot.headSha), getRepoFile(env, "index.html", snapshot.headSha)]);
+  if (!indexTemplate.text.includes("RIMA:2026-DOMINIO-PROPIO")) throw httpError(409, "Falta finalizar la publicación de la nueva versión del sitio.");
+  if (body.catalogSha && body.catalogSha !== oldCatalog.sha) throw httpError(409, "El catálogo cambió en otra sesión. Recarga el panel antes de publicar para no sobrescribir cambios.");
+  const oldState = normalizeState(JSON.parse(oldCatalog.text));
+  const { files } = buildAll(indexTemplate.text, state);
+  const existing = new Map(snapshot.tree.filter((item) => item.type === "blob").map((item) => [item.path, item.sha]));
+  for (const tour of state.tours) {
+    if (tour.images.some(({ path }) => !existing.has(path)) || (tour.video && !existing.has(tour.video))) {
+      throw httpError(409, "No se encontró una foto o video del catálogo en el repositorio. Recarga el panel y revisa esa experiencia.");
+    }
+  }
 
   const textEntries = await mapLimit(Object.entries(files), 5, async ([path, content]) => {
     const blob = await github(env, "/git/blobs", { method: "POST", body: { content, encoding: "utf-8" } });
@@ -205,37 +326,28 @@ async function publish(request, env, cors) {
     const path = `tours/${tour.slug}.html`;
     if (existing.has(path)) entries.push({ path, mode: "100644", type: "blob", sha: null });
   });
-  const newImages = new Set(state.tours.flatMap((tour) => tour.images.map((image) => image.path)));
-  const oldManagedImages = new Set(oldState.tours.flatMap((tour) => tour.images.map((image) => image.path)).filter((path) => /^(?:assets\/uploads\/|assets\/tours\/)/.test(path)));
-  oldManagedImages.forEach((path) => { if (!newImages.has(path) && existing.has(path)) entries.push({ path, mode: "100644", type: "blob", sha: null }); });
-  existing.forEach((_sha, path) => {
-    if (path.startsWith("assets/uploads/") && !newImages.has(path) && !entries.some((entry) => entry.path === path)) {
-      entries.push({ path, mode: "100644", type: "blob", sha: null });
-    }
-  });
-
-  const newTree = await github(env, "/git/trees", { method: "POST", body: { base_tree: commit.tree.sha, tree: entries } });
-  const newCommit = await github(env, "/git/commits", { method: "POST", body: { message: `Actualización desde el panel: ${new Date().toISOString()}`, tree: newTree.sha, parents: [headSha] } });
-  await github(env, `/git/refs/heads/${encodeURIComponent(env.BRANCH)}`, { method: "PATCH", body: { sha: newCommit.sha, force: false } });
-  return json({ ok: true, state, commit: newCommit.sha }, 200, cors);
+  const media = (catalog) => catalog.tours.flatMap((tour) => [...tour.images.map((image) => image.path), tour.video].filter(Boolean));
+  const currentMedia = new Set(media(state));
+  const oldManagedMedia = new Set(media(oldState).filter((path) => path.startsWith("assets/uploads/")));
+  oldManagedMedia.forEach((path) => { if (!currentMedia.has(path) && existing.has(path)) entries.push({ path, mode: "100644", type: "blob", sha: null }); });
+  const commit = await commitToRepo(env, snapshot, entries, "Actualización desde el panel: " + new Date().toISOString());
+  return json({ ok: true, state, commit, catalogSha: textEntries.find(({ path }) => path === "data/content.json").sha }, 200, cors);
 }
 
-async function uploadImage(request, env, cors) {
-  const body = await readJson(request, MAX_IMAGE_BODY_BYTES);
-  const path = String(body.path || "");
-  const base64 = String(body.base64 || "");
-  if (!/^assets\/uploads\/[a-zA-Z0-9._-]+\.webp$/.test(path)) throw httpError(400, "La ruta de la fotografía no es válida.");
-  if (!/^[A-Za-z0-9+/=]+$/.test(base64) || base64.length > 850_000) throw httpError(400, "La fotografía es demasiado grande o no es válida.");
-  const encodedPath = path.split("/").map(encodeURIComponent).join("/");
-  await github(env, `/contents/${encodedPath}`, {
-    method: "PUT",
-    body: {
-      message: `Fotografía cargada desde el panel: ${path.split("/").pop()}`,
-      content: base64,
-      branch: env.BRANCH,
-    },
-  });
-  return json({ ok: true, path }, 200, cors);
+async function readRepoTree(env) {
+  const head = await github(env, "/git/ref/heads/" + encodeURIComponent(env.BRANCH));
+  const headSha = head.object.sha;
+  const commit = await github(env, "/git/commits/" + headSha);
+  const tree = await github(env, "/git/trees/" + commit.tree.sha + "?recursive=1");
+  if (tree.truncated || !Array.isArray(tree.tree)) throw httpError(503, "No puede verificarse el tamaño total del repositorio.");
+  return { headSha, treeSha: commit.tree.sha, tree: tree.tree };
+}
+
+async function commitToRepo(env, snapshot, entries, message) {
+  const newTree = await github(env, "/git/trees", { method: "POST", body: { base_tree: snapshot.treeSha, tree: entries } });
+  const newCommit = await github(env, "/git/commits", { method: "POST", body: { message, tree: newTree.sha, parents: [snapshot.headSha] } });
+  await github(env, "/git/refs/heads/" + encodeURIComponent(env.BRANCH), { method: "PATCH", body: { sha: newCommit.sha, force: false } });
+  return newCommit.sha;
 }
 
 async function mapLimit(items, limit, callback) {
@@ -252,10 +364,10 @@ async function mapLimit(items, limit, callback) {
   return results;
 }
 
-async function getRepoText(env, path) {
-  const result = await github(env, `/contents/${path}?ref=${encodeURIComponent(env.BRANCH)}`);
+async function getRepoFile(env, path, ref = env.BRANCH) {
+  const result = await github(env, "/contents/" + path + "?ref=" + encodeURIComponent(ref));
   if (!result.content) throw httpError(500, `No se pudo leer ${path}.`);
-  return new TextDecoder().decode(base64ToBytes(String(result.content).replace(/\s/g, "")));
+  return { sha: result.sha, text: new TextDecoder().decode(base64ToBytes(String(result.content).replace(/\s/g, ""))) };
 }
 
 async function github(env, path, options = {}) {
@@ -268,7 +380,7 @@ async function github(env, path, options = {}) {
       "User-Agent": "Rimaturismo-Panel",
       "Content-Type": "application/json",
     },
-    body: options.body ? JSON.stringify(options.body) : undefined,
+    body: options.encodedBody ?? (options.body ? JSON.stringify(options.body) : undefined),
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
