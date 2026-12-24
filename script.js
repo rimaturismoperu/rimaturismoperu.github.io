@@ -1,4 +1,12 @@
 (() => {
+  if (location.hostname === "rimaturismoperu.github.io") {
+    const destination = new URL(location.href);
+    destination.hostname = "rimaturismoperu.com";
+    destination.protocol = "https:";
+    location.replace(destination.href);
+    return;
+  }
+
   const menuToggle = document.querySelector(".menu-toggle");
   const navigation = document.querySelector(".main-nav");
   const navigationLinks = document.querySelectorAll(".main-nav a");
@@ -24,7 +32,13 @@
     });
     navigationLinks.forEach((link) => link.addEventListener("click", closeMenu));
     document.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") closeMenu();
+      if (event.key === "Escape" && menuToggle.getAttribute("aria-expanded") === "true") {
+        closeMenu();
+        menuToggle.focus();
+      }
+    });
+    document.addEventListener("pointerdown", (event) => {
+      if (menuToggle.getAttribute("aria-expanded") === "true" && !navigation.contains(event.target) && !menuToggle.contains(event.target)) closeMenu();
     });
     window.addEventListener("resize", () => {
       if (window.innerWidth > 960) closeMenu();
@@ -49,6 +63,18 @@
 
   if (year) year.textContent = new Date().getFullYear();
 
+  document.querySelectorAll("img[data-fallback-src]").forEach((img) => {
+    const showFallback = () => {
+      const next = img.dataset.fallbackSrc;
+      if (!next) return;
+      delete img.dataset.fallbackSrc;
+      img.dataset.missingImage = "true";
+      img.src = next;
+    };
+    img.addEventListener("error", showFallback, { once: true });
+    if (img.complete && img.naturalWidth === 0) showFallback();
+  });
+
   const revealElements = document.querySelectorAll(".reveal");
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (reducedMotion || !("IntersectionObserver" in window)) {
@@ -70,13 +96,49 @@
   document.querySelectorAll(".js-lightbox").forEach((button) => {
     button.addEventListener("click", () => {
       if (!lightbox || !lightboxImage) return;
-      lightboxImage.src = button.dataset.image || "";
+      lightboxImage.src = button.querySelector("img")?.currentSrc || button.dataset.image || "";
       lightboxImage.alt = button.dataset.alt || "";
-      lightbox.showModal();
+      if (typeof lightbox?.showModal === "function") lightbox.showModal();
+      else if (lightboxImage.src) window.location.assign(lightboxImage.src);
     });
   });
   lightboxClose?.addEventListener("click", () => lightbox?.close());
   lightbox?.addEventListener("click", (event) => {
     if (event.target === lightbox) lightbox.close();
   });
+
+  if (location.hostname === "rimaturismoperu.com" && navigator.globalPrivacyControl !== true && navigator.doNotTrack !== "1") {
+    const endpoint = "https://rimaturismo-panel-api.web-rimaturismoperu.workers.dev/api/stats/event";
+    const trackPath = location.pathname === "/index.html" ? "/" : location.pathname.replace(/\.html$/, "").replace(/\/$/, "") || "/";
+    const utm = new URLSearchParams(location.search).get("utm_medium")?.toLowerCase();
+    let source = "directo";
+    if (["social", "organic_social", "social-media"].includes(utm)) source = "redes";
+    else if (["organic", "search", "cpc"].includes(utm)) source = "busqueda";
+    else if (document.referrer) {
+      try {
+        const peer = new URL(document.referrer);
+        const name = peer.hostname.toLowerCase();
+        if (peer.origin === location.origin) source = "interno";
+        else if (/(^|\.)(google\.[a-z.]+|bing\.com|yahoo\.com|duckduckgo\.com)$/.test(name)) source = "busqueda";
+        else if (/(^|\.)(facebook\.com|instagram\.com|tiktok\.com|whatsapp\.com|youtube\.com|linkedin\.com|x\.com)$/.test(name)) source = "redes";
+        else source = "referido";
+      } catch { /* No se guarda ni se envía el referidor completo. */ }
+    }
+    const track = (tipo) => {
+      const payload = JSON.stringify({ tipo, ruta: trackPath, fuente: source });
+      if (typeof navigator.sendBeacon === "function" && navigator.sendBeacon(endpoint, payload)) return;
+      fetch(endpoint, { method: "POST", headers: { "Content-Type": "text/plain" }, body: payload, keepalive: true, credentials: "omit", mode: "cors", referrerPolicy: "no-referrer" }).catch(() => {});
+    };
+    const trackWhenVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      document.removeEventListener("visibilitychange", trackWhenVisible);
+      track("vista");
+    };
+    if (document.visibilityState === "visible") trackWhenVisible();
+    else document.addEventListener("visibilitychange", trackWhenVisible);
+    document.addEventListener("click", (event) => {
+      const link = event.target.closest?.('a[href^="https://wa.me/"]');
+      if (link && event.isTrusted) track("whatsapp");
+    });
+  }
 })();
