@@ -407,6 +407,7 @@ ul { margin-top: 0; }
 
 @media (max-width: 960px) {
   .section { padding: 82px 0; }
+  .site-header { background: var(--paper); backdrop-filter: none; }
   .menu-toggle { display: flex; }
   .main-nav {
     position: absolute; top: 100%; right: 0; left: 0; display: none; align-items: stretch;
@@ -415,6 +416,7 @@ ul { margin-top: 0; }
     overscroll-behavior: contain; box-shadow: 0 16px 28px rgba(5,31,26,.14);
   }
   .main-nav.is-open { display: flex; }
+  .main-nav > a { flex-shrink: 0; }
   body.menu-open .floating-whatsapp { visibility: hidden; }
   .main-nav > a:not(.button) { padding: 14px 4px; border-bottom: 1px solid var(--line); font-size: 1.02rem; }
   .main-nav .button { margin-top: 12px; }
