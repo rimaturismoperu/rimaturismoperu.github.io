@@ -110,20 +110,42 @@
   if (location.hostname === "rimaturismoperu.com" && navigator.globalPrivacyControl !== true && navigator.doNotTrack !== "1") {
     const endpoint = "https://rimaturismo-panel-api.web-rimaturismoperu.workers.dev/api/stats/event";
     const trackPath = location.pathname === "/index.html" ? "/" : location.pathname.replace(/\.html$/, "").replace(/\/$/, "") || "/";
-    const utm = new URLSearchParams(location.search).get("utm_medium")?.toLowerCase();
-    let source = "directo";
-    if (["social", "organic_social", "social-media"].includes(utm)) source = "redes";
-    else if (["organic", "search", "cpc"].includes(utm)) source = "busqueda";
-    else if (document.referrer) {
-      try {
-        const peer = new URL(document.referrer);
-        const name = peer.hostname.toLowerCase();
-        if (peer.origin === location.origin) source = "interno";
-        else if (/(^|\.)(google\.[a-z.]+|bing\.com|yahoo\.com|duckduckgo\.com)$/.test(name)) source = "busqueda";
-        else if (/(^|\.)(facebook\.com|instagram\.com|tiktok\.com|whatsapp\.com|youtube\.com|linkedin\.com|x\.com)$/.test(name)) source = "redes";
-        else source = "referido";
-      } catch { /* No se guarda ni se envía el referidor completo. */ }
+    const params = new URLSearchParams(location.search);
+    const medium = (params.get("utm_medium") || "").trim().toLowerCase().replace(/[ _]+/g, "-");
+    const networks = [
+      ["facebook", ["facebook", "fb", "facebook.com", "fb.com", "fb.me", "fb.watch", "messenger.com", "com.facebook.katana", "com.facebook.lite"]],
+      ["instagram", ["instagram", "ig", "instagram.com", "ig.me", "com.instagram.android"]],
+      ["tiktok", ["tiktok", "tik-tok", "tik_tok", "tiktok.com", "com.zhiliaoapp.musically", "com.ss.android.ugc.trill"]],
+      ["otras-redes", [
+        "whatsapp", "youtube", "linkedin", "pinterest", "x", "twitter", "telegram", "reddit", "snapchat", "threads", "bluesky",
+        "whatsapp.com", "wa.me", "com.whatsapp", "youtube.com", "youtu.be", "linkedin.com", "lnkd.in", "pinterest.com", "pin.it",
+        "x.com", "twitter.com", "t.co", "telegram.org", "t.me", "reddit.com", "snapchat.com", "threads.com", "threads.net", "bsky.app",
+      ]],
+    ];
+    const socialChannel = (value) => networks.find(([, names]) => names.some((name) =>
+      value === name || (name.includes(".") && value.endsWith("." + name))
+    ))?.[0];
+    let referrer;
+    try { referrer = document.referrer && new URL(document.referrer); } catch { /* Referencia no disponible. */ }
+    const referrerHost = referrer?.hostname || "";
+    const explicitSocial = socialChannel((params.get("utm_source") || "").trim().toLowerCase());
+    let source = explicitSocial || socialChannel(referrerHost);
+    if (!source) {
+      if (["social", "organic-social", "paid-social", "social-media", "social-network"].includes(medium)) source = "redes";
+      else if (["organic", "search", "paid-search", "cpc", "ppc"].includes(medium)) source = "busqueda";
+      else if (referrer?.origin === location.origin) source = "interno";
+      else if (/(^|\.)(google\.[a-z]{2,}(?:\.[a-z]{2})?|bing\.com|yahoo\.com|duckduckgo\.com)$/.test(referrerHost)) source = "busqueda";
+      else source = referrerHost ? "referido" : "directo";
     }
+    const socialChannels = [...networks.map(([channel]) => channel), "redes"];
+    const sourceKey = "rima-social-channel";
+    try {
+      if (socialChannels.includes(source)) sessionStorage.setItem(sourceKey, source);
+      else if (source === "interno") {
+        const previous = sessionStorage.getItem(sourceKey);
+        if (socialChannels.includes(previous)) source = previous;
+      } else sessionStorage.removeItem(sourceKey);
+    } catch { /* La medición funciona con o sin almacenamiento de sesión. */ }
     const track = (tipo) => {
       const payload = JSON.stringify({ tipo, ruta: trackPath, fuente: source });
       if (typeof navigator.sendBeacon === "function" && navigator.sendBeacon(endpoint, payload)) return;
