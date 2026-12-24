@@ -8,6 +8,7 @@ const state = JSON.parse(await readFile(resolve(root, "data/content.json"), "utf
 const indexTemplate = await readFile(resolve(root, "index.html"), "utf8");
 const encodedMedia = [
   ["protegeme.webp.base64", "afiche-protegeme-mincetur.webp"],
+  ["distintivo-agencia-registrada.webp.base64", "distintivo-agencia-registrada.webp"],
   ["chacas-iglesia-estatua.webp.base64", "chacas-iglesia-estatua.webp"],
   ["chacas-punta-olimpica-compartir.jpg.base64", "chacas-punta-olimpica-compartir.jpg"],
 ];
