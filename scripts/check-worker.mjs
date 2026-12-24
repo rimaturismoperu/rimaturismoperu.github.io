@@ -109,19 +109,27 @@ try {
   assert.equal((await publish("catalog-start")).status, 200);
   assert.ok(entries.some((entry) => entry.path === "catalogo/tours-en-chacas.html"), "Publicar conserva los catálogos SEO.");
   assert.ok(entries.some((entry) => entry.path === "turismo-responsable.html"), "Publicar conserva el afiche y la página.");
-  const event = (tipo, route = "/tours/punta-olimpica-y-chacas", options = {}) => {
-    const req = new Request("https://panel.example/api/stats/event", { method: "POST", headers: { Origin: PUBLIC_ORIGIN, "Content-Type": "text/plain", ...options }, body: JSON.stringify({ tipo, ruta: route, fuente: "busqueda" }) });
+  const event = (tipo, route = "/tours/punta-olimpica-y-chacas", source = "busqueda", headers = {}) => {
+    const req = new Request("https://panel.example/api/stats/event", { method: "POST", headers: { Origin: PUBLIC_ORIGIN, "Content-Type": "text/plain", ...headers }, body: JSON.stringify({ tipo, ruta: route, fuente: source }) });
     Object.defineProperty(req, "cf", { value: { country: "PE", regionCode: "ANC" } });
     return worker.fetch(req, env);
   };
   assert.equal((await event("vista")).status, 204);
   assert.equal((await event("whatsapp")).status, 204);
+  for (const channel of ["facebook", "instagram", "tiktok", "otras-redes", "redes"]) await event("vista", "/", channel);
+  await event("whatsapp", "/", "instagram");
   await event("vista", "/admin");
-  await event("vista", "/", { "Sec-GPC": "1" });
+  await event("vista", "/", "facebook", { "Sec-GPC": "1" });
+  await event("vista", "/", "facebook", { "User-Agent": "facebookexternalhit/1.1" });
+  await event("vista", "/", "instagram.com");
   const report = await (await request("/api/stats?periodo=hoy")).json();
-  assert.deepEqual(report.totals, { views: 1, clicks: 1 });
-  assert.deepEqual(report.regions, [{ label: "Áncash", views: 1, clicks: 1 }]);
-  assert.deepEqual(report.channels, [{ label: "Buscadores", views: 1, clicks: 1 }]);
+  assert.deepEqual(report.totals, { views: 6, clicks: 2 });
+  assert.deepEqual(report.regions, [{ label: "Áncash", views: 6, clicks: 2 }]);
+  const byChannel = Object.fromEntries(report.channels.map(({ label, views, clicks }) => [label, [views, clicks]]));
+  assert.deepEqual(byChannel, {
+    Buscadores: [1, 1], Facebook: [1, 0], Instagram: [1, 1], TikTok: [1, 0],
+    "Otras redes sociales": [1, 0], "Redes sociales sin identificar": [1, 0],
+  });
 } finally {
   globalThis.fetch = originalFetch;
   db.close();
