@@ -20,17 +20,21 @@
   const loginView = $("#login-view");
   const dashboard = $("#dashboard");
   const loginForm = $("#login-form");
+  const loginSubmit = loginForm.querySelector("button[type=submit]");
   const loginMessage = $("#login-message");
   const tourEditor = $("#tour-editor");
   const contactEditor = $("#contact-editor");
   const statsEditor = $("#stats-editor");
+  const passwordEditor = $("#password-editor");
+  const recoveryForm = $("#recover-password-form");
+  const resetForm = $("#reset-password-form");
   const loadingPanel = $("#loading-panel");
   const publishMessage = $("#publish-message");
   const confirmDialog = $("#confirm-dialog");
 
   if (UNCONFIGURED) {
     $("#setup-warning").hidden = false;
-    $("#login-form button").disabled = true;
+    loginSubmit.disabled = true;
   }
 
   const setMessage = (element, text = "", type = "") => {
@@ -40,16 +44,87 @@
 
   async function api(path, options = {}) {
     const token = sessionStorage.getItem("rima_admin_token");
+    const publicAccess = ["/api/login", "/api/password/status", "/api/password/recovery", "/api/password/reset"].includes(path);
     const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
-    if (token) headers.Authorization = `Bearer ${token}`;
+    if (token && !publicAccess) headers.Authorization = `Bearer ${token}`;
     const response = await fetch(`${API}${path}`, { ...options, headers });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      if (response.status === 401 && path !== "/api/login") logout(false);
+      if (response.status === 401 && !publicAccess) logout(false);
       throw new Error(data.error || "No fue posible completar la operación.");
     }
     return data;
   }
+
+  const passwordInput = $("#login-password");
+  const visibility = $("#password-visibility");
+  visibility.addEventListener("click", () => {
+    const show = passwordInput.type === "password";
+    passwordInput.type = show ? "text" : "password";
+    visibility.textContent = show ? "Ocultar" : "Mostrar";
+    visibility.setAttribute("aria-pressed", String(show));
+    visibility.setAttribute("aria-label", show ? "Ocultar contraseña" : "Mostrar contraseña");
+  });
+
+  const resetToken = new URLSearchParams(location.hash.slice(1)).get("restablecer") || "";
+  if (resetToken) {
+    history.replaceState(null, "", location.pathname + location.search);
+    loginForm.hidden = true;
+    resetForm.hidden = false;
+    resetForm.elements.password.focus();
+  }
+
+  $("#forgot-password").addEventListener("click", () => {
+    recoveryForm.elements.email.value = $("#login-email").value;
+    loginForm.hidden = true;
+    recoveryForm.hidden = false;
+    recoveryForm.elements.email.focus();
+  });
+  $$("[data-back-to-login]").forEach((button) => button.addEventListener("click", () => location.reload()));
+
+  recoveryForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const button = recoveryForm.querySelector("button[type=submit]");
+    const message = $("#recovery-message");
+    button.disabled = true;
+    try {
+      await api("/api/password/recovery", { method: "POST", body: JSON.stringify({ email: recoveryForm.elements.email.value }) });
+      setMessage(message, "Si el correo corresponde a la cuenta, recibirás un enlace válido por 15 minutos.", "success");
+    } catch (error) {
+      setMessage(message, error.message, "error");
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  function confirmedPassword(form, message) {
+    const password = form.elements.password.value;
+    if (password === form.elements.confirmation.value) return password;
+    setMessage(message, "Las contraseñas nuevas no coinciden.", "error");
+    return null;
+  }
+
+  resetForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const message = $("#reset-message");
+    const password = confirmedPassword(resetForm, message);
+    if (password === null) return;
+    const button = resetForm.querySelector("button[type=submit]");
+    button.disabled = true;
+    try {
+      await api("/api/password/reset", { method: "POST", body: JSON.stringify({ token: resetToken, password }) });
+      sessionStorage.removeItem("rima_admin_token");
+      resetForm.reset();
+      resetForm.hidden = true;
+      loginForm.hidden = false;
+      setMessage(loginMessage, "Contraseña actualizada. Ingresa con la nueva clave.", "success");
+      $("#login-email").focus();
+    } catch (error) {
+      setMessage(message, error.message, "error");
+    } finally {
+      button.disabled = false;
+    }
+  });
 
   function logout(reload = true) {
     sessionStorage.removeItem("rima_admin_token");
@@ -62,7 +137,7 @@
     if (UNCONFIGURED || busy) return;
     setMessage(loginMessage, "Verificando acceso...");
     busy = true;
-    $("#login-form button").disabled = true;
+    loginSubmit.disabled = true;
     try {
       const result = await api("/api/login", { method: "POST", body: JSON.stringify({ email: $("#login-email").value.trim(), password: $("#login-password").value }) });
       sessionStorage.setItem("rima_admin_token", result.token);
@@ -72,7 +147,7 @@
       setMessage(loginMessage, error.message, "error");
     } finally {
       busy = false;
-      $("#login-form button").disabled = false;
+      loginSubmit.disabled = false;
     }
   });
 
@@ -85,6 +160,7 @@
     tourEditor.hidden = true;
     contactEditor.hidden = true;
     statsEditor.hidden = true;
+    passwordEditor.hidden = true;
     try {
       const result = await api("/api/content");
       state = result.state;
@@ -132,6 +208,7 @@
     loadingPanel.hidden = true;
     contactEditor.hidden = true;
     statsEditor.hidden = true;
+    passwordEditor.hidden = true;
     tourEditor.hidden = false;
     renderTourList($("#tour-search").value);
     fillTourForm();
@@ -347,6 +424,7 @@
     loadingPanel.hidden = true;
     tourEditor.hidden = true;
     statsEditor.hidden = true;
+    passwordEditor.hidden = true;
     contactEditor.hidden = false;
     renderTourList($("#tour-search").value);
     ["whatsapp", "whatsappDisplay", "email"].forEach((name) => { contactEditor.elements[name].value = state.site[name] || ""; });
@@ -389,6 +467,7 @@
     if (!state) return;
     tourEditor.hidden = true;
     contactEditor.hidden = true;
+    passwordEditor.hidden = true;
     loadingPanel.hidden = true;
     statsEditor.hidden = false;
     showEditor(statsEditor);
@@ -396,6 +475,41 @@
   });
   $("#stats-period").addEventListener("change", refreshStats);
   $("#stats-refresh").addEventListener("click", refreshStats);
+
+  $("#password-settings-button").addEventListener("click", () => {
+    if (busy || !state) return;
+    loadingPanel.hidden = true;
+    tourEditor.hidden = true;
+    contactEditor.hidden = true;
+    statsEditor.hidden = true;
+    passwordEditor.hidden = false;
+    setMessage($("#change-password-message"));
+    showEditor(passwordEditor);
+    passwordEditor.elements.currentPassword.focus();
+  });
+
+  passwordEditor.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (busy) return;
+    const message = $("#change-password-message");
+    const password = confirmedPassword(passwordEditor, message);
+    if (password === null) return;
+    const button = passwordEditor.querySelector("button[type=submit]");
+    busy = true;
+    button.disabled = true;
+    try {
+      const result = await api("/api/password/change", { method: "POST",
+        body: JSON.stringify({ currentPassword: passwordEditor.elements.currentPassword.value, password }) });
+      sessionStorage.setItem("rima_admin_token", result.token);
+      passwordEditor.reset();
+      setMessage(message, "Tu contraseña fue actualizada.", "success");
+    } catch (error) {
+      setMessage(message, error.message, "error");
+    } finally {
+      busy = false;
+      button.disabled = false;
+    }
+  });
 
   contactEditor.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -452,5 +566,11 @@
     });
   }
 
-  if (!UNCONFIGURED && sessionStorage.getItem("rima_admin_token")) openDashboard();
+  if (!UNCONFIGURED) {
+    void api("/api/password/status").then(({ canChange, canRecover }) => {
+      $("#forgot-password").hidden = !canRecover;
+      $("#password-settings-button").hidden = !canChange;
+    }).catch(() => {});
+    if (!resetToken && sessionStorage.getItem("rima_admin_token")) openDashboard();
+  }
 })();
