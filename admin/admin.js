@@ -4,13 +4,15 @@
   const UNCONFIGURED = !API || API.includes("PEGA_AQUI");
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
-  const clone = (value) => JSON.parse(JSON.stringify(value));
+  const megabyte = 1024 * 1024;
+  const displayNumber = new Intl.NumberFormat("es-PE");
   const lines = (value) => String(value || "").split("\n").map((item) => item.trim()).filter(Boolean);
   const slugify = (value) => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80);
   const categoryLabels = { huaylas: "Callejón de Huaylas", conchucos: "Callejón de Conchucos", lima: "Salidas desde Lima" };
   const imageFallback = "../assets/gallery/equipo-chacas.webp";
 
   let state = null;
+  let catalogSha = "";
   let selectedSlug = "";
   let uploads = new Map();
   let busy = false;
@@ -21,6 +23,7 @@
   const loginMessage = $("#login-message");
   const tourEditor = $("#tour-editor");
   const contactEditor = $("#contact-editor");
+  const statsEditor = $("#stats-editor");
   const loadingPanel = $("#loading-panel");
   const publishMessage = $("#publish-message");
   const confirmDialog = $("#confirm-dialog");
@@ -51,6 +54,7 @@
   function logout(reload = true) {
     sessionStorage.removeItem("rima_admin_token");
     if (reload) location.reload();
+    else { dashboard.hidden = true; loginView.hidden = false; }
   }
 
   loginForm.addEventListener("submit", async (event) => {
@@ -62,6 +66,7 @@
     try {
       const result = await api("/api/login", { method: "POST", body: JSON.stringify({ email: $("#login-email").value.trim(), password: $("#login-password").value }) });
       sessionStorage.setItem("rima_admin_token", result.token);
+      $("#login-password").value = "";
       await openDashboard();
     } catch (error) {
       setMessage(loginMessage, error.message, "error");
@@ -79,14 +84,17 @@
     loadingPanel.hidden = false;
     tourEditor.hidden = true;
     contactEditor.hidden = true;
+    statsEditor.hidden = true;
     try {
       const result = await api("/api/content");
       state = result.state;
+      catalogSha = result.catalogSha || "";
       $("#admin-email-label").textContent = result.adminEmail || "Administrador";
       selectedSlug = state.tours[0]?.slug || "";
       renderTourList();
       if (selectedSlug) selectTour(selectedSlug);
       else showContactSettings();
+      void refreshStorage();
     } catch (error) {
       loadingPanel.innerHTML = `<p>${escapeHtml(error.message)}</p>`;
     }
@@ -108,7 +116,7 @@
       button.className = `tour-item${tour.slug === selectedSlug ? " is-active" : ""}`;
       const cover = tour.images?.[0]?.path ? `../${tour.images[0].path}` : imageFallback;
       button.innerHTML = `<span class="tour-item__thumb"><img src="${escapeHtml(cover)}" alt="" /></span><span class="tour-item__copy"><strong>${escapeHtml(tour.name)}</strong><small>${escapeHtml(categoryLabels[tour.category] || "Experiencia")}</small></span>`;
-      button.addEventListener("click", () => selectTour(tour.slug));
+      button.addEventListener("click", () => selectTour(tour.slug, true));
       list.append(button);
     });
   }
@@ -119,24 +127,25 @@
     return state.tours.find((tour) => tour.slug === selectedSlug);
   }
 
-  function selectTour(slug) {
+  function selectTour(slug, scroll = false) {
     selectedSlug = slug;
     loadingPanel.hidden = true;
     contactEditor.hidden = true;
+    statsEditor.hidden = true;
     tourEditor.hidden = false;
     renderTourList($("#tour-search").value);
     fillTourForm();
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    if (scroll) showEditor(tourEditor);
   }
 
   function fillTourForm() {
     const tour = currentTour();
     if (!tour) return;
     $("#editor-title").textContent = tour.name;
-    $("#tour-slug").textContent = `/tours/${tour.slug}.html`;
+    $("#tour-slug").textContent = "/tours/" + tour.slug;
     const values = {
       name: tour.name, category: tour.category, type: tour.type, duration: tour.duration,
-      cardDescription: tour.cardDescription, description: tour.description, schedule: tour.schedule,
+      cardDescription: tour.cardDescription, seoDescription: tour.seoDescription, description: tour.description, schedule: tour.schedule, videoTitle: tour.videoTitle,
       difficulty: tour.difficulty, priceLabel: tour.priceLabel, priceDetail: tour.priceDetail,
       highlights: (tour.highlights || []).join("\n"), includes: (tour.includes || []).join("\n"),
       notIncludes: (tour.notIncludes || []).join("\n"), bring: (tour.bring || []).join("\n"),
@@ -145,17 +154,17 @@
     tourEditor.elements.showPrice.checked = tour.showPrice !== false;
     togglePriceFields();
     renderImages();
+    renderVideo();
     setMessage(publishMessage);
   }
 
   function syncTourFromForm() {
     const tour = currentTour();
     if (!tour) return;
-    ["name", "category", "type", "duration", "cardDescription", "description", "schedule", "difficulty", "priceLabel", "priceDetail"].forEach((name) => { tour[name] = tourEditor.elements[name].value.trim(); });
+    ["name", "category", "type", "duration", "cardDescription", "seoDescription", "description", "schedule", "difficulty", "priceLabel", "priceDetail", "videoTitle"].forEach((name) => { tour[name] = tourEditor.elements[name].value.trim(); });
     ["highlights", "includes", "notIncludes", "bring"].forEach((name) => { tour[name] = lines(tourEditor.elements[name].value); });
     tour.showPrice = tourEditor.elements.showPrice.checked;
     tour.categoryLabel = categoryLabels[tour.category];
-    tour.seoDescription = tour.cardDescription;
     $("#editor-title").textContent = tour.name || "Nueva experiencia";
   }
 
@@ -187,7 +196,7 @@
     const images = currentTour().images;
     if (action === "remove") {
       const [removed] = images.splice(index, 1);
-      if (removed) uploads.delete(removed.path);
+      if (removed && uploads.has(removed.path)) { URL.revokeObjectURL(uploads.get(removed.path).preview); uploads.delete(removed.path); }
     } else {
       const target = action === "up" ? index - 1 : index + 1;
       if (target < 0 || target >= images.length) return;
@@ -197,28 +206,28 @@
   }
 
   $("#image-upload").addEventListener("change", async (event) => {
-    if (busy) return;
+    if (busy || !currentTour()) return;
     const tour = currentTour();
     const available = 8 - (tour.images?.length || 0);
-    const files = [...event.target.files].slice(0, Math.max(0, available));
+    const files = [...event.target.files];
     if (!files.length) {
       setMessage(publishMessage, available ? "Selecciona una fotografía válida." : "Esta experiencia ya tiene el máximo de 8 fotografías.", "error");
       return;
     }
+    if (files.length > available) {
+      event.target.value = "";
+      setMessage(publishMessage, "Puedes añadir " + Math.max(0, available) + " foto(s) sin superar el máximo de 8.", "error");
+      return;
+    }
     busy = true;
     event.target.disabled = true;
-    setMessage(publishMessage, "Optimizando y subiendo fotografías...");
+    setMessage(publishMessage, "Subiendo las fotografías originales...");
     try {
       for (const [index, file] of files.entries()) {
-        setMessage(publishMessage, `Preparando fotografía ${index + 1} de ${files.length}...`);
-        const optimized = await optimizeImage(file);
-        const safeName = slugify(file.name.replace(/\.[^.]+$/, "")) || `foto-${Date.now()}`;
-        let path = `assets/uploads/${tour.slug}-${safeName}-${Date.now()}.webp`;
-        while (tour.images.some((image) => image.path === path)) path = path.replace(/\.webp$/, "-2.webp");
-        setMessage(publishMessage, `Subiendo fotografía ${index + 1} de ${files.length}...`);
-        await api("/api/image", { method: "POST", body: JSON.stringify({ path, base64: optimized.base64 }) });
-        tour.images.push({ path, alt: `${tour.name} - fotografía ${tour.images.length + 1}` });
-        uploads.set(path, { preview: optimized.preview });
+        setMessage(publishMessage, "Guardando foto " + (index + 1) + " de " + files.length + " …");
+        const result = await sendMedia(file, tour.slug, false);
+        tour.images.push({ path: result.path, alt: tour.name + " – foto " + (tour.images.length + 1) });
+        uploads.set(result.path, { preview: URL.createObjectURL(file) });
         renderImages();
       }
       setMessage(publishMessage, `${files.length} fotografía(s) lista(s). Pulsa “Guardar y publicar” para mostrarlas en la web.`, "success");
@@ -231,36 +240,63 @@
     }
   });
 
-  function optimizeImage(file) {
-    return new Promise((resolve, reject) => {
-      if (!file.type.startsWith("image/")) return reject(new Error("El archivo seleccionado no es una imagen."));
-      const reader = new FileReader();
-      reader.onerror = () => reject(new Error("No se pudo leer la fotografía."));
-      reader.onload = () => {
-        const image = new Image();
-        image.onerror = () => reject(new Error("Una fotografía está dañada o no es compatible."));
-        image.onload = async () => {
-          const maxSide = 1600;
-          const scale = Math.min(1, maxSide / Math.max(image.width, image.height));
-          const canvas = document.createElement("canvas");
-          canvas.width = Math.max(1, Math.round(image.width * scale));
-          canvas.height = Math.max(1, Math.round(image.height * scale));
-          canvas.getContext("2d", { alpha: false }).drawImage(image, 0, 0, canvas.width, canvas.height);
-          let quality = .84;
-          let blob = await canvasBlob(canvas, quality);
-          while (blob.size > 600 * 1024 && quality > .36) { quality -= .08; blob = await canvasBlob(canvas, quality); }
-          if (blob.size > 620 * 1024) return reject(new Error("La fotografía no pudo reducirse lo suficiente. Prueba con una imagen de menor tamaño."));
-          const dataUrl = await blobToDataUrl(blob);
-          resolve({ base64: dataUrl.split(",")[1], preview: dataUrl, size: blob.size });
-        };
-        image.src = reader.result;
-      };
-      reader.readAsDataURL(file);
-    });
+  async function sendMedia(file, slug, video) {
+    const fallback = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", mp4: "video/mp4" };
+    const type = fallback[file.name.split(".").at(-1)?.toLowerCase()] || file.type;
+    const allowed = video ? ["video/mp4"] : ["image/jpeg", "image/png", "image/webp"];
+    if (!allowed.includes(type)) throw new Error(video ? "El video debe ser MP4." : "La foto debe ser JPG, PNG o WebP.");
+    const limit = video ? 10 : 4;
+    if (!file.size || file.size > limit * megabyte) throw new Error("El archivo está vacío o supera los " + limit + " MiB. No se cambió su calidad.");
+    const query = new URLSearchParams({ tour: slug, name: file.name });
+    const result = await api("/api/media?" + query, { method: "POST", headers: { "Content-Type": type }, body: file });
+    renderStorage(result.usedBytes, result.maximumBytes);
+    return result;
   }
 
-  const canvasBlob = (canvas, quality) => new Promise((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("No se pudo optimizar la fotografía.")), "image/webp", quality));
-  const blobToDataUrl = (blob) => new Promise((resolve, reject) => { const reader = new FileReader(); reader.onerror = reject; reader.onload = () => resolve(reader.result); reader.readAsDataURL(blob); });
+  function renderVideo() {
+    const tour = currentTour();
+    const preview = $("#tour-video-preview");
+    const path = tour?.video;
+    preview.hidden = !path;
+    $("#remove-video").hidden = !path;
+    if (path) {
+      const next = uploads.get(path)?.preview || "/" + path;
+      if (preview.getAttribute("src") !== next) preview.src = next;
+    } else if (preview.hasAttribute("src")) { preview.removeAttribute("src"); preview.load(); }
+  }
+
+  function renderStorage(used, maximum) {
+    if (!Number.isFinite(used) || !Number.isFinite(maximum)) return;
+    $("#media-usage").textContent = "Archivos activos: " + displayNumber.format(Math.round(used / 1_000_000)) + " MB de " + displayNumber.format(maximum / 1_000_000) + " MB.";
+  }
+
+  async function refreshStorage() {
+    try { const result = await api("/api/storage"); renderStorage(result.usedBytes, result.maximumBytes); } catch { /* El almacenamiento opcional no bloquea el catálogo. */ }
+  }
+
+  $("#video-upload").addEventListener("change", async (event) => {
+    const tour = currentTour();
+    const file = event.target.files[0];
+    if (busy || !tour || !file) return;
+    busy = true;
+    event.target.disabled = true;
+    setMessage(publishMessage, "Subiendo el MP4 original…");
+    try {
+      const result = await sendMedia(file, tour.slug, true);
+      tour.video = result.path;
+      uploads.set(result.path, { preview: URL.createObjectURL(file) });
+      renderVideo();
+      setMessage(publishMessage, "Video listo. Pulsa “Guardar y publicar” para mostrarlo en este tour.", "success");
+    } catch (error) { setMessage(publishMessage, error.message, "error"); }
+    finally { busy = false; event.target.disabled = false; event.target.value = ""; }
+  });
+
+  $("#remove-video").addEventListener("click", () => {
+    if (busy || !currentTour()) return;
+    currentTour().video = "";
+    renderVideo();
+    setMessage(publishMessage, "Video retirado. Pulsa “Guardar y publicar” para confirmar.", "success");
+  });
 
   $("#add-tour-button").addEventListener("click", () => {
     if (state.tours.length >= 28) {
@@ -270,7 +306,7 @@
     let slug = `nueva-experiencia-${Date.now().toString().slice(-6)}`;
     while (state.tours.some((tour) => tour.slug === slug)) slug += "-2";
     state.tours.push({ id: slug, slug, order: state.tours.length + 1, name: "Nueva experiencia", category: "conchucos", categoryLabel: categoryLabels.conchucos, type: "Experiencia turística", cardDescription: "", description: "", seoDescription: "", duration: "Full day", schedule: "Horario por confirmar", difficulty: "Consultar", showPrice: true, priceLabel: "Tarifa del tour: consultar", priceDetail: "", highlights: [], includes: [], notIncludes: [], bring: [], images: [], video: "", videoTitle: "" });
-    selectTour(slug);
+    selectTour(slug, true);
   });
 
   $("#delete-tour-button").addEventListener("click", async () => {
@@ -278,7 +314,9 @@
     if (!tour) return;
     const confirmed = await confirmAction("Eliminar experiencia", `Se eliminará “${tour.name}”, su página y sus fotografías cargadas desde el panel. Esta acción se aplicará al publicar.`);
     if (!confirmed) return;
-    (tour.images || []).forEach((image) => uploads.delete(image.path));
+    for (const path of [...(tour.images || []).map((image) => image.path), tour.video]) {
+      if (uploads.has(path)) { URL.revokeObjectURL(uploads.get(path).preview); uploads.delete(path); }
+    }
     state.tours = state.tours.filter((item) => item.slug !== tour.slug);
     selectedSlug = state.tours[0]?.slug || "";
     renderTourList();
@@ -287,6 +325,7 @@
   });
 
   function confirmAction(title, text) {
+    if (typeof confirmDialog.showModal !== "function") return Promise.resolve(window.confirm(title + "\n\n" + text));
     $("#confirm-title").textContent = title;
     $("#confirm-text").textContent = text;
     confirmDialog.showModal();
@@ -307,12 +346,56 @@
     selectedSlug = "";
     loadingPanel.hidden = true;
     tourEditor.hidden = true;
+    statsEditor.hidden = true;
     contactEditor.hidden = false;
     renderTourList($("#tour-search").value);
     ["whatsapp", "whatsappDisplay", "email"].forEach((name) => { contactEditor.elements[name].value = state.site[name] || ""; });
     setMessage($("#contact-message"));
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    showEditor(contactEditor);
   }
+
+  function showEditor(editor) {
+    if (window.matchMedia("(max-width:720px)").matches) editor.scrollIntoView({ block: "start" });
+    else window.scrollTo({ top: 0 });
+  }
+
+  function statsTable(title, kind, rows) {
+    const safeRows = Array.isArray(rows) ? rows : [];
+    const label = (row) => kind === "pages" && row.startsWith("/tours/") ? (state?.tours.find((tour) => "/tours/" + tour.slug === row)?.name || row) : kind === "pages" && row === "/" ? "Inicio" : row;
+    const lines = safeRows.map((row) => "<tr><td>" + escapeHtml(label(String(row.label || ""))) + "</td><td>" + displayNumber.format(Number(row.views || 0)) + "</td><td>" + displayNumber.format(Number(row.clicks || 0)) + "</td></tr>").join("");
+    return '<section class="stats-block"><h2>' + title + '</h2>' + (lines ? '<div class="stats-block__table"><table><thead><tr><th scope="col">Detalle</th><th scope="col">Vistas</th><th scope="col">Clics</th></tr></thead><tbody>' + lines + '</tbody></table></div>' : '<p class="field-help">Sin actividad en este período.</p>') + "</section>";
+  }
+
+  let statsRequest = 0;
+  async function refreshStats() {
+    const requestId = ++statsRequest;
+    const status = $("#stats-status");
+    $("#stats-data").hidden = true;
+    setMessage(status, "Cargando estadísticas…");
+    try {
+      const data = await api("/api/stats?periodo=" + encodeURIComponent($("#stats-period").value));
+      if (requestId !== statsRequest) return;
+      if (!data.enabled) { setMessage(status, "Las estadísticas aún no están activadas."); return; }
+      $("#counts-views").textContent = displayNumber.format(Number(data.totals?.views || 0));
+      $("#counts-clicks").textContent = displayNumber.format(Number(data.totals?.clicks || 0));
+      const sections = [["Regiones del Perú", "regions"], ["Páginas y tours", "pages"], ["Cómo llegaron", "channels"], ["Países", "countries"], ["Actividad diaria", "days"]];
+      $("#stats-breakdowns").innerHTML = sections.map(([name, key]) => statsTable(name, key, data[key])).join("");
+      $("#stats-data").hidden = false;
+      setMessage(status, data.start + " a " + data.end + " · hora de Perú");
+    } catch (error) { if (requestId === statsRequest) setMessage(status, error.message, "error"); }
+  }
+
+  $("#stats-button").addEventListener("click", () => {
+    if (!state) return;
+    tourEditor.hidden = true;
+    contactEditor.hidden = true;
+    loadingPanel.hidden = true;
+    statsEditor.hidden = false;
+    showEditor(statsEditor);
+    void refreshStats();
+  });
+  $("#stats-period").addEventListener("change", refreshStats);
+  $("#stats-refresh").addEventListener("click", refreshStats);
 
   contactEditor.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -334,11 +417,14 @@
     setMessage(messageElement, "Guardando y publicando...");
     try {
       state.tours.forEach((tour, index) => { tour.order = index + 1; });
-      const result = await api("/api/publish", { method: "POST", body: JSON.stringify({ state }) });
+      const result = await api("/api/publish", { method: "POST", body: JSON.stringify({ state, catalogSha }) });
       state = result.state;
+      catalogSha = result.catalogSha || "";
+      for (const item of uploads.values()) URL.revokeObjectURL(item.preview);
       uploads = new Map();
       renderTourList();
-      if (selectedSlug) fillTourForm();
+      if (selectedSlug && !tourEditor.hidden) fillTourForm();
+      void refreshStorage();
       setMessage(messageElement, "¡Listo! Cambios enviados. La página se actualizará en 1 a 5 minutos.", "success");
     } catch (error) {
       setMessage(messageElement, error.message, "error");
