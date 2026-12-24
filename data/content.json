@@ -1,15 +1,23 @@
 {
   "version": 2,
   "site": {
-    "name": "Rimaturismo Perú",
+    "name": "Rima Turismo Perú",
     "legalName": "Pablo Acosta Padilla",
     "ruc": "10440262398",
     "whatsapp": "51970773171",
     "whatsappDisplay": "+51 970 773 171",
     "email": "rimaturismoperu@hotmail.com",
-    "baseUrl": "https://rimaturismoperu.pages.dev",
-    "description": "Tours y experiencias auténticas en Chacas, el Callejón de Huaylas y el Callejón de Conchucos con Rimaturismo Perú.",
-    "address": "Jr. Lima 0 G, S/N, frente al Hotel Mirador Loungs, Chacas, Asunción, Áncash"
+    "baseUrl": "https://rimaturismoperu.com",
+    "description": "Explora los tours de Rima Turismo Perú en Chacas, Punta Olímpica, el Callejón de Conchucos y Huaraz. Revisa itinerarios, fotos y salidas desde Lima.",
+    "address": "Jr. Lima 0 G, S/N, frente al Hotel Mirador Loungs, Chacas, Asunción, Áncash",
+    "facebook": "https://www.facebook.com/share/1Cz4TkMTCY/?mibextid=wwXIfr",
+    "tiktok": "https://www.tiktok.com/@rimaturismoperu",
+    "claimsBookUrl": "https://www.librovirtual.pe/r/acosta-padilla-pablo",
+    "privacyUrl": "politica-de-privacidad.html",
+    "termsUrl": "terminos-y-condiciones.html",
+    "reservationsUrl": "politicas-de-reserva.html",
+    "coverImage": "assets/gallery/portada-chacas.webp",
+    "museumImage": "assets/gallery/museo-casa-torre-jara.webp"
   },
   "tours": [
     {
@@ -24,7 +32,7 @@
       "description": "LITERARIO\n•\tRecojo de hotel entre las 8:00 am hasta 8:45am\n•\tEl tours parte de la agencia de Huaraz a las 9:15 am. Retorno entre las 7:00pm a 8:00pm\n•\tLaguna de Querococha: Ubicada a 3,980 m s.n.m., es la primera parada importante para apreciar el paisaje de la Cordillera Blanca.\n•\tEl \"Mapa del Perú\": Es una formación geológica natural en un cerro adyacente a la laguna que, por la disposición de su relieve y vegetación, asemeja la silueta del territorio peruano.\n•\tTúnel de Cahuish: El punto más alto de la ruta (aprox. 4,516 m s.n.m.), que atraviesa la cordillera para entrar al Callejón de los Conchucos.\n•\tMonumento Arqueológico Chavín de Huántar: Visita al centro ceremonial de la cultura Chavín, incluyendo el Lanzón Monolítico, las galerías subterráneas, la Plaza Cuadrangular y la Cabeza Clava original.\n•\tMuseo Nacional Chavín: Espacio donde se exhiben piezas recuperadas del sitio arqueológico.",
       "seoDescription": "Historia viva, arquitectura ancestral y paisajes que conectan con el legado cultural de Áncash.",
       "duration": "Full day",
-      "schedule": "Salida 9:15 a. m. · retorno estimado 7:00–8:00 p. m.",
+      "schedule": "Salida 9:15 a. m. con retorno estimado de 7:00 a 8:00 p. m.",
       "difficulty": "Moderada",
       "showPrice": true,
       "priceLabel": "Tarifa del tour: S/50",

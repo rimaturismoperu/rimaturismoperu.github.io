@@ -1,9 +1,8 @@
 User-agent: *
 Allow: /
-Disallow: /admin/
 Disallow: /setup/
 Disallow: /data/
 Disallow: /lib/
 Disallow: /scripts/
 Disallow: /worker/
-Sitemap: https://rimaturismoperu.pages.dev/sitemap.xml
+Sitemap: https://rimaturismoperu.com/sitemap.xml
