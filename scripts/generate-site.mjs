@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { buildAll } from "../lib/site-builder.js";
@@ -27,9 +28,23 @@ for (const [source, name] of encodedMedia) {
 }
 const { files } = buildAll(indexTemplate, state);
 
+await mkdir(resolve(root, "assets/build"), { recursive: true });
+const assetPaths = Object.fromEntries(await Promise.all(["styles.css", "script.js"].map(async (file) => {
+  const contents = await readFile(resolve(root, file));
+  const hash = createHash("sha256").update(contents).digest("hex").slice(0, 16);
+  const versioned = "assets/build/" + file.replace(/\.(css|js)$/, "." + hash + ".$1");
+  await writeFile(resolve(root, versioned), contents);
+  return [file, versioned];
+})));
+
 await Promise.all(Object.entries(files).map(async ([path, content]) => {
   const target = resolve(root, path);
   await mkdir(dirname(target), { recursive: true });
+  if (path.endsWith(".html")) {
+    content = content
+      .replace(/href="(?:\/styles|\/assets\/build\/styles\.[a-f0-9]{16})\.css"/g, 'href="/' + assetPaths["styles.css"] + '"')
+      .replace(/src="(?:(?:\.\.\/|\/)?script|\/assets\/build\/script\.[a-f0-9]{16})\.js"/g, 'src="/' + assetPaths["script.js"] + '"');
+  }
   return writeFile(target, content, "utf8");
 }));
 console.log(`Sitio generado: ${state.tours.length} experiencias y ${Object.keys(files).length} archivos actualizados.`);
