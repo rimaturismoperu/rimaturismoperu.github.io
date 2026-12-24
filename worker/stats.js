@@ -1,7 +1,18 @@
 import { PUBLIC_ORIGIN } from "../lib/site-builder.js";
 
 const rtStatsPeriods = Object.freeze({ hoy: 1, semana: 7, mes: 30, trimestre: 90, anio: 365 });
-const rtChannels = new Set(["busqueda", "redes", "referido", "directo", "interno"]);
+const rtChannels = Object.freeze({
+  directo: "Directo o sin referencia",
+  busqueda: "Buscadores",
+  facebook: "Facebook",
+  instagram: "Instagram",
+  tiktok: "TikTok",
+  "otras-redes": "Otras redes sociales",
+  redes: "Redes sociales sin identificar",
+  referido: "Enlaces de otros sitios",
+  interno: "Navegación dentro de la web",
+});
+const rtSocialChannels = ["facebook", "instagram", "tiktok", "otras-redes"];
 const rtRegions = Object.freeze({
   AMA: "Amazonas", ANC: "Áncash", APU: "Apurímac", ARE: "Arequipa", AYA: "Ayacucho",
   CAJ: "Cajamarca", CAL: "Callao", CUS: "Cusco", HUV: "Huancavelica", HUC: "Huánuco",
@@ -33,11 +44,12 @@ export async function writeStats(request, env, cors, { readJson }) {
   const empty = () => new Response(null, { status: 204, headers: cors });
   if (!env.RIMA_STATS || request.headers.get("Origin") !== PUBLIC_ORIGIN) return empty();
   if (request.headers.get("Sec-GPC") === "1" || request.headers.get("DNT") === "1") return empty();
-  if (/bot|crawler|spider|headless|preview|whatsapp|facebookexternalhit/i.test(request.headers.get("User-Agent") || "")) return empty();
+  const agent = request.headers.get("User-Agent") || "";
+  if (/bot|crawler|spider|headless|preview|^whatsapp\/|\(compatible;\s*whatsapp\/|facebookexternalhit/i.test(agent)) return empty();
   if (request.cf?.botManagement?.verifiedBot === true) return empty();
   let body;
   try { body = await readJson(request, 512); } catch { return empty(); }
-  if (!body || !["vista", "whatsapp"].includes(body.tipo) || !rtPublicPath.test(body.ruta) || !rtChannels.has(body.fuente)) return empty();
+  if (!body || !["vista", "whatsapp"].includes(body.tipo) || !rtPublicPath.test(body.ruta) || !Object.hasOwn(rtChannels, body.fuente)) return empty();
   const code = String(request.cf?.country || "XX").toUpperCase();
   const country = /^[A-Z]{2}$/.test(code) ? code : "XX";
   const date = rtToday();
@@ -67,12 +79,16 @@ export async function readStats(url, env, cors, { json }) {
       bound("SELECT channel," + counts + all + " GROUP BY channel ORDER BY views DESC, clicks DESC"),
       bound("SELECT path," + counts + all + " GROUP BY path ORDER BY views DESC, clicks DESC LIMIT 35"),
     ]);
-    const names = { directo: "Directo o sin referencia", busqueda: "Buscadores", redes: "Redes sociales", referido: "Enlaces de otros sitios", interno: "Navegación dentro de la web" };
+    const reported = new Set(channels.results.map((row) => row.channel));
+    const channelRows = { results: [
+      ...channels.results,
+      ...rtSocialChannels.filter((channel) => !reported.has(channel)).map((channel) => ({ channel, views: 0, clicks: 0 })),
+    ] };
     const publicRows = (rows, label) => rows.results.map((row) => ({ label: label(row), views: Number(row.views || 0), clicks: Number(row.clicks || 0) }));
     return json({ ok: true, enabled: true, period, start, end, totals: total.results[0], days: publicRows(daily, (row) => row.day),
       regions: publicRows(regions, (row) => rtRegions[row.region] || "Región no identificada"),
       countries: publicRows(countries, (row) => row.country === "XX" ? "País no identificado" : rtCountryNames.of(row.country)),
-      channels: publicRows(channels, (row) => names[row.channel] || "Sin información"),
+      channels: publicRows(channelRows, (row) => rtChannels[row.channel] || "Sin información"),
       pages: publicRows(pages, (row) => row.path),
     }, 200, cors);
   } catch {
