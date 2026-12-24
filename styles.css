@@ -368,7 +368,7 @@ ul { margin-top: 0; }
 .route-notes p { margin: 0; padding: 13px 0; border-bottom: 1px solid #dde5dc; overflow-wrap: break-word; }
 .route-notes p:first-child { padding-top: 0; }
 .route-notes p:last-child { border: 0; }
-:is(#experiencias, #reservas, #nosotros, #contacto, #rutas) { scroll-margin-top: 86px; }
+:is(#experiencias, #reservas, #nosotros, #contacto, #rutas, #registro-turistico) { scroll-margin-top: 86px; }
 
 @supports not (overflow: clip) {
   html, body { overflow-x: hidden; }
