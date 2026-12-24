@@ -14,3 +14,29 @@
 .stats-block__table{max-height:20rem;overflow:auto}
 @media(max-width:720px){.stats-grid{grid-template-columns:1fr}.stats-block,.stats-totals>div{padding:12px}.stats-block th,.stats-block td{font-size:.72rem}.topbar__actions{flex-wrap:wrap;overflow:visible}.tour-list{overscroll-behavior:contain}}
 @media(max-width:720px){.editor{scroll-margin-top:124px}}
+
+.password-field {
+  display: grid;
+  gap: 6px;
+}
+
+.password-field > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.password-field .button {
+  min-width: 80px;
+}
+
+.text-button {
+  background: transparent;
+  border: 0;
+  color: var(--ink);
+  cursor: pointer;
+  font-weight: 700;
+  padding: 6px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
