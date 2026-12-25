@@ -6,6 +6,8 @@ const mediaKinds = {
   "image/webp": ["webp", "webp"],
   "video/mp4": ["mp4", "mp4"],
 };
+const pagesFileLimit = 20_000;
+const generatedAssets = 8; // Imágenes incorporadas y versiones del CSS y JavaScript.
 
 function mediaMatches(bytes, kind) {
   const ascii = (i, s) => Array.from(s).every((c, j) => bytes[i + j] === c.charCodeAt(0));
@@ -17,7 +19,8 @@ function mediaMatches(bytes, kind) {
 
 async function readOriginalMedia(request, limit, httpError) {
   const size = Number(request.headers.get("Content-Length") || 0);
-  if (size > limit) throw httpError(413, "El archivo supera el límite. No se ha comprimido ni cargado.");
+  const tooLarge = () => httpError(413, `El archivo supera el límite de ${limit / 1024 ** 2} MiB. El original no se cargó.`);
+  if (size > limit) throw tooLarge();
   if (!request.body) throw httpError(400, "No se recibió ningún archivo.");
   const reader = request.body.getReader();
   const chunks = [];
@@ -29,7 +32,7 @@ async function readOriginalMedia(request, limit, httpError) {
       total += value.byteLength;
       if (total > limit) {
         reader.cancel().catch(() => {});
-        throw httpError(413, "El archivo supera el límite. No se ha comprimido ni cargado.");
+        throw tooLarge();
       }
       chunks.push(value);
     }
@@ -59,9 +62,11 @@ export async function keepOriginalMedia(request, env, cors, url, services) {
   const name = slugify(rawName.replace(/\.[^.]+$/, "")).slice(0, 42) || "archivo";
   const bytes = await readOriginalMedia(request, MEDIA_LIMITS[kind], httpError);
   if (!mediaMatches(bytes, kind)) throw httpError(415, "El formato real del archivo no coincide con el formato seleccionado.");
-  const shortId = crypto.randomUUID().slice(0, 8);
+  const draftId = url.searchParams.get("id");
+  const reusable = /^[a-f0-9]{16}$/.test(draftId || "");
+  const shortId = reusable ? draftId : crypto.randomUUID().slice(0, 8);
   const path = "assets/uploads/" + tour + "-" + name + "-" + shortId + "." + extension;
-  return saveMedia(env, cors, bytes, path, name, services);
+  return saveMedia(env, cors, bytes, path, name, services, reusable);
 }
 
 export async function keepLegacyImage(request, env, cors, limit, services) {
@@ -77,14 +82,29 @@ export async function keepLegacyImage(request, env, cors, limit, services) {
   return saveMedia(env, cors, bytes, path, "foto", services);
 }
 
-async function saveMedia(env, cors, bytes, path, name, { httpError, readRepoTree, github, commitToRepo, json }) {
+async function saveMedia(env, cors, bytes, path, name, { httpError, readRepoTree, github, commitToRepo, json }, reusable = false) {
   const snapshot = await readRepoTree(env);
   const used = storageBytes(snapshot.tree);
-  if (snapshot.tree.some((item) => item.path === path)) throw httpError(409, "Ya existe un archivo con esa dirección.");
+  const existing = snapshot.tree.find((item) => item.path === path);
+  if (existing) {
+    const sameSize = Number(existing.size) === bytes.length;
+    if (reusable && sameSize) {
+      const header = new TextEncoder().encode("blob " + bytes.length + "\0");
+      const blob = new Uint8Array(header.length + bytes.length);
+      blob.set(header);
+      blob.set(bytes, header.length);
+      const sha = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-1", blob)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+      if (sha === existing.sha) return json({ ok: true, path, size: bytes.length, usedBytes: used, maximumBytes: MAX_MEDIA_BYTES }, 200, cors);
+    }
+    throw httpError(409, "Ya existe otro archivo con esa dirección.");
+  }
+  if (snapshot.tree.filter((item) => item.type === "blob").length + generatedAssets >= pagesFileLimit) {
+    throw httpError(413, "Se alcanzó el límite de archivos de Cloudflare Pages. Retira contenido antes de hacer otra carga.");
+  }
   if (used + bytes.length > MAX_MEDIA_BYTES) throw httpError(413, "La carga superaría el máximo de 1 GB de archivos activos. Retira contenido antes de cargar otra vez.");
   const blob = await github(env, "/git/blobs", { method: "POST", encodedBody: '{"encoding":"base64","content":"' + originalBase64(bytes) + '"}' });
   const entries = [{ path, mode: "100644", type: "blob", sha: blob.sha }];
-  await commitToRepo(env, snapshot, entries, "Archivo original cargado desde el panel: " + name);
+  await commitToRepo(env, snapshot, entries, "[CF-Pages-Skip] Archivo original cargado desde el panel: " + name);
   return json({ ok: true, path, size: bytes.length, usedBytes: used + bytes.length, maximumBytes: MAX_MEDIA_BYTES }, 200, cors);
 }
 
