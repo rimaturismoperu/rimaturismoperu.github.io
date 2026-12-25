@@ -2,7 +2,7 @@ import worker from "../worker/worker.js";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
-import { PUBLIC_ORIGIN, MAX_MEDIA_BYTES } from "../lib/site-builder.js";
+import { PUBLIC_ORIGIN, MAX_MEDIA_BYTES, MEDIA_LIMITS, CLAIMS_BOOK_URL, buildAll } from "../lib/site-builder.js";
 
 const encoder = new TextEncoder();
 const password = "Prueba-Segura-2026";
@@ -102,6 +102,7 @@ try {
   }
   assert.equal((await request("/api/media", { method: "POST", body: realPNG }, { "Content-Type": "video/mp4" })).status, 415);
   assert.equal((await request("/api/media", { method: "POST", body: new Uint8Array(4 * 1024 * 1024 + 1) }, { "Content-Type": "image/png" })).status, 413);
+  assert.equal((await request("/api/media", { method: "POST", body: realMP4 }, { "Content-Type": "video/mp4", "Content-Length": String(MEDIA_LIMITS.mp4 + 1) })).status, 413);
   usage = MAX_MEDIA_BYTES - 1;
   assert.equal((await request("/api/media", { method: "POST", body: realPNG }, { "Content-Type": "image/png" })).status, 413);
   const publish = (catalogSha) => request("/api/publish", { method: "POST", body: JSON.stringify({ state: content.state, catalogSha }) });
@@ -130,6 +131,28 @@ try {
     Buscadores: [1, 1], Facebook: [1, 0], Instagram: [1, 1], TikTok: [1, 0],
     "Otras redes sociales": [1, 0], "Redes sociales sin identificar": [1, 0],
   });
+  const dayBefore = (days) => new Date(Date.parse(report.end + "T00:00:00Z") - days * 86_400_000).toISOString().slice(0, 10);
+  db.prepare("INSERT INTO stats_daily(day,path,country,region,channel,views,clicks) VALUES (?, '/', 'PE', 'ANC', 'directo', ?, ?)")
+    .run(dayBefore(40), 4, 1);
+  db.prepare("INSERT INTO stats_daily(day,path,country,region,channel,views,clicks) VALUES (?, '/', 'PE', 'ANC', 'directo', ?, ?)")
+    .run(dayBefore(39), 9, 0);
+  const range = await (await request("/api/stats?periodo=personalizado&desde=" + dayBefore(40) + "&hasta=" + dayBefore(39))).json();
+  assert.deepEqual(range.totals, { views: 13, clicks: 1 });
+  assert.equal(range.days.length, 2);
+  assert.equal((await request("/api/stats?periodo=personalizado&desde=" + dayBefore(39) + "&hasta=" + dayBefore(40))).status, 400);
+  assert.equal((await request("/api/stats?periodo=personalizado&desde=2025-02-30&hasta=" + report.end)).status, 400);
+
+  const draft = structuredClone(content.state);
+  Object.assign(draft.site, { whatsapp: "51987654321", claimsBookUrl: CLAIMS_BOOK_URL });
+  draft.site.homeMedia.portada = { path: "assets/gallery/portada-chacas.webp", alt: "Portada de prueba", frame: { fit: "cover", x: 100, y: 0, zoom: 2 } };
+  draft.site.homeMedia.chacas.caption = "Video de prueba en Chacas";
+  const { files: preview } = buildAll(template, draft);
+  for (const html of Object.entries(preview).filter(([path]) => path.endsWith(".html")).map(([, html]) => html)) {
+    assert.ok([...html.matchAll(/href="https:\/\/wa\.me\/(\d+)/g)].every((match) => match[1] === "51987654321"));
+    assert.ok(html.includes(CLAIMS_BOOK_URL));
+  }
+  assert.match(preview["index.html"], /data-home-photo="portada"[^>]*alt="Portada de prueba"[^>]*object-view-box:inset/);
+  assert.match(preview["index.html"], /data-home-caption="chacas">Video de prueba en Chacas<\/p>/);
 } finally {
   globalThis.fetch = originalFetch;
   db.close();
