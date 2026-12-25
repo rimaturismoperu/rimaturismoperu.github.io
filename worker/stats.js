@@ -29,6 +29,12 @@ function rtToday(now = new Date()) {
   return parts.year + "-" + parts.month + "-" + parts.day;
 }
 
+function rtValidDate(date) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date || "")) return false;
+  const time = Date.parse(date + "T00:00:00Z");
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === date;
+}
+
 function rtRegion(cf, country) {
   if (country !== "PE") return "";
   const code = String(cf?.regionCode || "").toUpperCase().replace(/^PE-/, "");
@@ -64,9 +70,16 @@ export async function writeStats(request, env, cors, { readJson }) {
 
 export async function readStats(url, env, cors, { json }) {
   if (!env.RIMA_STATS) return json({ ok: true, enabled: false }, 200, cors);
-  const period = Object.hasOwn(rtStatsPeriods, url.searchParams.get("periodo")) ? url.searchParams.get("periodo") : "mes";
-  const end = rtToday();
-  const start = new Date(Date.parse(end + "T00:00:00Z") - (rtStatsPeriods[period] - 1) * 86_400_000).toISOString().slice(0, 10);
+  const requested = url.searchParams.get("periodo");
+  const custom = requested === "personalizado" || url.searchParams.has("desde") || url.searchParams.has("hasta");
+  const period = custom ? "personalizado" : Object.hasOwn(rtStatsPeriods, requested) ? requested : "mes";
+  const today = rtToday();
+  const end = custom ? url.searchParams.get("hasta") : today;
+  const start = custom ? url.searchParams.get("desde") :
+    new Date(Date.parse(today + "T00:00:00Z") - (rtStatsPeriods[period] - 1) * 86_400_000).toISOString().slice(0, 10);
+  if (custom && (!rtValidDate(start) || !rtValidDate(end) || start > end || end > today)) {
+    return json({ ok: false, error: "Elige una fecha inicial y una final válidas, hasta el día de hoy en Perú." }, 400, cors);
+  }
   const bound = (query) => env.RIMA_STATS.prepare(query).bind(start, end);
   const all = " FROM stats_daily WHERE day BETWEEN ?1 AND ?2";
   const counts = "COALESCE(SUM(views),0) AS views,COALESCE(SUM(clicks),0) AS clicks";
