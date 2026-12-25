@@ -158,9 +158,13 @@
     };
     if (document.visibilityState === "visible") trackWhenVisible();
     else document.addEventListener("visibilitychange", trackWhenVisible);
-    document.addEventListener("click", (event) => {
+    const trackWhatsApp = (event) => {
       const link = event.target.closest?.('a[href^="https://wa.me/"]');
       if (link && event.isTrusted) track("whatsapp");
-    });
+    };
+    document.addEventListener("click", trackWhatsApp, { capture: true });
+    document.addEventListener("auxclick", (event) => {
+      if (event.button === 1) trackWhatsApp(event);
+    }, { capture: true });
   }
 })();
