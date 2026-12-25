@@ -64,9 +64,12 @@
           <div class="sidebar__heading"><div><p class="eyebrow">Catálogo</p><h2>Experiencias</h2></div><button class="icon-button" id="add-tour-button" type="button" aria-label="Agregar experiencia" title="Agregar experiencia">＋</button></div>
           <label class="search-field"><span>Buscar</span><input id="tour-search" type="search" placeholder="Nombre del tour" /></label>
           <div class="tour-list" id="tour-list"></div>
-          <button class="sidebar-link" id="contact-settings-button" type="button"><span>⚙</span><span><strong>Contacto</strong><small>WhatsApp y correo</small></span></button>
-          <button class="sidebar-link" id="stats-button" type="button"><span aria-hidden="true">↗</span><span><strong>Estadísticas</strong><small>Visitas, regiones y WhatsApp</small></span></button>
-          <button class="sidebar-link" id="password-settings-button" type="button" hidden><span><strong>Seguridad</strong><small>Cambiar contraseña</small></span></button>
+          <label class="option-search">Buscar opciones<input id="option-search" type="search" placeholder="WhatsApp, videos, fechas…" /></label>
+          <button class="sidebar-link" id="contact-settings-button" data-option="whatsapp teléfono correo libro reclamaciones enlaces" type="button"><span aria-hidden="true">⚙</span><span><strong>Contacto</strong><small>WhatsApp, correo y reclamaciones</small></span></button>
+          <button class="sidebar-link" id="home-media-button" data-option="videos fotos portada galería nosotros promperú pueblos multimedia imágenes encuadre" type="button"><span aria-hidden="true">▧</span><span><strong>Fotos y videos</strong><small>Contenido de la página principal</small></span></button>
+          <button class="sidebar-link" id="stats-button" data-option="fechas visitas vistas clics estadísticas regiones origen" type="button"><span aria-hidden="true">↗</span><span><strong>Estadísticas</strong><small>Visitas, regiones y WhatsApp</small></span></button>
+          <button class="sidebar-link" id="password-settings-button" data-option="contraseña clave acceso seguridad" type="button" hidden><span><strong>Seguridad</strong><small>Cambiar contraseña</small></span></button>
+          <p class="field-help option-empty" id="option-empty" hidden>Sin coincidencias.</p>
         </aside>
 
         <section class="workspace">
@@ -102,16 +105,49 @@
 
             <fieldset><legend>Fotografías</legend><p class="field-help">La primera imagen es la portada. Se conservan los originales; las fotos que superen el límite se rechazan.</p><div class="image-list" id="image-list"></div><label class="upload-box"><input id="image-upload" type="file" accept="image/jpeg,image/png,image/webp" multiple /><span class="upload-box__icon">＋</span><strong>Agregar fotografías</strong><small>JPG, PNG o WebP · hasta 4 MiB por foto y 8 por experiencia</small></label></fieldset>
 
-            <fieldset><legend>Video de la experiencia</legend><p class="field-help">Un video MP4 por tour, de hasta 10 MiB. Se guarda sin recodificar.</p><video id="tour-video-preview" controls playsinline preload="none" hidden></video><label>Título del video<input name="videoTitle" maxlength="180" /></label><label class="upload-box"><input id="video-upload" type="file" accept="video/mp4,.mp4" /><span class="upload-box__icon">＋</span><strong>Cargar o reemplazar video</strong></label><button id="remove-video" class="button button--quiet" type="button" hidden>Quitar video</button></fieldset>
+            <fieldset><legend>Video de la experiencia</legend><p class="field-help">Un video MP4 por tour, de hasta 25 MiB. Se conserva el archivo original.</p><video id="tour-video-preview" controls playsinline preload="none" hidden></video><label>Título del video<input name="videoTitle" maxlength="180" /></label><label class="upload-box"><input id="video-upload" type="file" accept="video/mp4,.mp4" /><span class="upload-box__icon">＋</span><strong>Cargar o reemplazar video</strong></label><div class="field-actions"><button id="frame-tour-video" class="button button--quiet" type="button" hidden>Encuadrar video</button><button id="remove-video" class="button button--quiet" type="button" hidden>Quitar video</button></div></fieldset>
 
             <p class="media-usage" id="media-usage" role="status">Límite de archivos activos: 1 GB.</p>
 
-            <div class="editor__footer"><p class="form-message" id="publish-message" role="status"></p><button class="button button--primary button--large" id="publish-button" type="submit">Guardar y publicar</button></div>
+            <div class="editor__footer"><p class="form-message" id="publish-message" role="status"></p><div class="field-actions"><button class="button button--quiet" type="button" data-preview="tour">Vista previa</button><button class="button button--primary button--large" id="publish-button" type="submit">Guardar y publicar</button></div></div>
+          </form>
+
+          <form class="editor" id="home-media-editor" hidden>
+            <div class="editor__header"><div><h1>Fotos y videos de inicio</h1><p>Edita la portada, las galerías y los videos de la página principal.</p></div></div>
+            <fieldset>
+              <legend>Contenido de la página</legend>
+              <label>Elemento a editar<select id="home-media-select"></select></label>
+              <div class="media-editor-grid">
+                <div class="media-panel">
+                  <img id="home-photo-preview" alt="" hidden />
+                  <video id="home-video-preview" controls playsinline preload="metadata" hidden></video>
+                  <button id="home-frame-button" class="button button--quiet" type="button">Encuadrar</button>
+                </div>
+                <div class="media-editor-fields">
+                  <label id="home-media-alt-label">Descripción de la imagen<input id="home-media-alt" maxlength="180" /></label>
+                  <label id="home-media-title-label" hidden>Título del video<input id="home-media-title" maxlength="180" /></label>
+                  <label id="home-media-caption-label" hidden>Texto visible<textarea id="home-media-caption" rows="3" maxlength="400"></textarea></label>
+                  <label class="upload-box"><input id="home-media-upload" type="file" accept="image/jpeg,image/png,image/webp" /><strong id="home-upload-text">Reemplazar foto</strong></label>
+                  <label class="upload-box" id="home-poster-label" hidden><input id="home-poster-upload" type="file" accept="image/jpeg,image/png,image/webp" /><strong>Cambiar la imagen de portada del video</strong></label>
+                </div>
+              </div>
+              <p class="field-help">Fotos de hasta 4 MiB y videos MP4 de hasta 25 MiB. Los archivos se conservan en su calidad original.</p>
+              <p class="media-usage" id="home-media-usage" role="status">Límite de archivos activos: 1 GB.</p>
+            </fieldset>
+            <div class="editor__footer"><p class="form-message" id="home-media-message" role="status"></p><div class="field-actions"><button class="button button--quiet" type="button" data-preview="media">Vista previa</button><button class="button button--primary button--large" type="submit">Guardar y publicar</button></div></div>
           </form>
 
           <section class="editor rima-stats" id="stats-editor" hidden aria-labelledby="stats-heading">
             <div class="editor__header"><div><p class="eyebrow">Rendimiento de la web</p><h1 id="stats-heading">Estadísticas</h1><p>Consulta el interés por tus rutas y los clics para contactarte.</p></div><button id="stats-refresh" class="button button--quiet" type="button">Actualizar</button></div>
-            <div class="stats-toolbar"><label>Período<select id="stats-period"><option value="hoy">Hoy</option><option value="semana">Últimos 7 días</option><option value="mes" selected>Últimos 30 días</option><option value="trimestre">Últimos 90 días</option><option value="anio">Últimos 365 días</option></select></label><p id="stats-status" class="form-message" role="status"></p></div>
+            <div class="stats-toolbar">
+              <label>Período<select id="stats-period"><option value="hoy">Hoy</option><option value="semana">Últimos 7 días</option><option value="mes" selected>Últimos 30 días</option><option value="trimestre">Últimos 90 días</option><option value="anio">Últimos 365 días</option><option value="personalizado">Personalizado</option></select></label>
+              <form class="stats-range" id="stats-range" hidden>
+                <label>Desde<input type="date" id="stats-start" required /></label>
+                <label>Hasta<input type="date" id="stats-end" required /></label>
+                <button class="button button--primary" type="submit">Aplicar fechas</button>
+              </form>
+              <p id="stats-status" class="form-message" role="status"></p>
+            </div>
             <div id="stats-data" hidden>
               <div class="stats-totals"><div><span>Páginas vistas</span><strong id="counts-views">0</strong></div><div><span>Clics en WhatsApp</span><strong id="counts-clicks">0</strong></div></div>
               <p class="field-help">Son visualizaciones y clics, no personas únicas, mensajes enviados ni reservas confirmadas. La región es aproximada y puede aparecer sin identificar.</p>
@@ -135,8 +171,8 @@
           <form class="editor" id="contact-editor" hidden>
             <div class="editor__header"><div><p class="eyebrow">Configuración</p><h1>Contacto oficial</h1><p>Estos datos se actualizarán en toda la página y en todos los botones.</p></div></div>
             <div class="notice"><strong>Importante</strong><span>Escribe el WhatsApp con código de país. Para Perú debe comenzar con 51.</span></div>
-            <fieldset><legend>Canales de atención</legend><div class="form-grid form-grid--two"><label>Número de WhatsApp<input name="whatsapp" inputmode="numeric" maxlength="20" placeholder="51970773171" required /><small>Solo números, sin + ni espacios.</small></label><label>Cómo se muestra el número<input name="whatsappDisplay" maxlength="30" placeholder="+51 970 773 171" required /></label><label>Correo electrónico<input name="email" type="email" maxlength="160" required /></label></div></fieldset>
-            <div class="editor__footer"><p class="form-message" id="contact-message" role="status"></p><button class="button button--primary button--large" type="submit">Guardar y publicar</button></div>
+            <fieldset><legend>Canales de atención</legend><div class="form-grid form-grid--two"><label>Número de WhatsApp<input name="whatsapp" inputmode="tel" maxlength="20" placeholder="51970773171" required /><small>Incluye el 51 y los 9 dígitos del celular.</small></label><label>Cómo se muestra el número<input name="whatsappDisplay" maxlength="30" placeholder="+51 970 773 171" readonly /></label><label>Correo electrónico<input name="email" type="email" maxlength="160" required /></label><label>Libro de Reclamaciones<input name="claimsBookUrl" type="url" maxlength="500" placeholder="https://…" required /><small>Enlace público al formulario oficial de la agencia.</small></label></div></fieldset>
+            <div class="editor__footer"><p class="form-message" id="contact-message" role="status"></p><div class="field-actions"><button class="button button--quiet" type="button" data-preview="contact">Vista previa</button><button class="button button--primary button--large" type="submit">Guardar y publicar</button></div></div>
           </form>
         </section>
       </div>
@@ -144,7 +180,35 @@
   </main>
 
   <dialog class="confirm-dialog" id="confirm-dialog"><form method="dialog"><h2 id="confirm-title">Confirmar acción</h2><p id="confirm-text"></p><div><button class="button button--quiet" value="cancel">Cancelar</button><button class="button button--danger" value="confirm">Sí, continuar</button></div></form></dialog>
+  <dialog class="preview-dialog" id="preview-dialog" aria-labelledby="preview-title">
+    <div class="preview-toolbar">
+      <div><h2 id="preview-title">Vista previa</h2><p id="preview-status" role="status">Cambios pendientes de publicación.</p></div>
+      <div class="field-actions">
+        <button class="button button--quiet" data-preview-size="desktop" type="button" aria-pressed="true">Computadora</button>
+        <button class="button button--quiet" data-preview-size="mobile" type="button" aria-pressed="false">Celular</button>
+        <form method="dialog"><button class="button button--quiet" type="submit">Cerrar</button></form>
+      </div>
+    </div>
+    <iframe id="site-preview" title="Vista previa de la página con los cambios" sandbox="allow-same-origin"></iframe>
+  </dialog>
+  <dialog class="frame-dialog" id="frame-dialog" aria-labelledby="frame-title">
+    <form method="dialog" id="frame-form">
+      <h2 id="frame-title">Encuadrar archivo</h2>
+      <div class="frame-screen"><img id="frame-photo" alt="" hidden /><video id="frame-video" controls playsinline preload="metadata" hidden></video></div>
+      <label>Cómo mostrar<select name="fit"><option value="cover">Llenar y recortar</option><option value="contain">Ver completo</option></select></label>
+      <div class="frame-controls">
+        <label>Acercar o alejar<input name="zoom" type="range" min="1" max="3" step=".05" /></label>
+        <label>Izquierda o derecha<input name="x" type="range" min="0" max="100" step="1" /></label>
+        <label>Arriba o abajo<input name="y" type="range" min="0" max="100" step="1" /></label>
+      </div>
+      <div class="field-actions">
+        <button class="button button--quiet" type="button" id="frame-reset">Centrar</button>
+        <button class="button button--quiet" value="cancel" type="submit">Cancelar</button>
+        <button class="button button--primary" value="apply" type="submit">Aplicar encuadre</button>
+      </div>
+    </form>
+  </dialog>
   <script src="/admin/config.js"></script>
-  <script src="/admin/admin.js"></script>
+  <script type="module" src="/admin/admin.js"></script>
 </body>
 </html>
