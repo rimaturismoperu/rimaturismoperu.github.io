@@ -13,7 +13,24 @@ const CHACAS_IMAGE = "assets/gallery/chacas-iglesia-estatua.webp";
 const HOME_TITLE = "Rima Turismo Perú | Tours en Chacas, Huaraz y Áncash";
 const HOME_DESCRIPTION = "Explora los tours de Rima Turismo Perú en Chacas, Punta Olímpica, el Callejón de Conchucos y Huaraz. Revisa itinerarios, fotos y salidas desde Lima.";
 const MAX_MEDIA_BYTES = 1_000_000_000;
-const MEDIA_LIMITS = Object.freeze({ jpeg: 4 * 1024 * 1024, png: 4 * 1024 * 1024, webp: 4 * 1024 * 1024, mp4: 10 * 1024 * 1024 });
+const MEDIA_LIMITS = Object.freeze({ jpeg: 4 * 1024 * 1024, png: 4 * 1024 * 1024, webp: 4 * 1024 * 1024, mp4: 25 * 1024 * 1024 });
+const CLAIMS_BOOK_URL = "https://www.librovirtual.pe/r/rimaturismoperu";
+const HOME_MEDIA = Object.freeze({
+  portada: { label: "Portada principal", path: "assets/gallery/portada-chacas.webp", alt: "Vista panorámica de la plaza, la iglesia y el pueblo de Chacas en Áncash" },
+  equipo: { label: "Identidad · Equipo en Chacas", path: "assets/gallery/equipo-chacas.webp", alt: "Equipo y visitantes de Rimaturismo Perú frente a la iglesia de Chacas" },
+  visitantes: { label: "Identidad · Guía y visitantes", path: "assets/gallery/guia-visitantes.webp", alt: "Guía de Rimaturismo Perú junto a sus visitantes" },
+  huaraz: { label: "Video · City Tour Huaraz", path: "assets/videos/city-tour-huaraz.mp4", poster: "assets/gallery/grupo-huaraz.webp", title: "City Tour Huaraz", caption: "Ciudad y cultura" },
+  huachucocha: { label: "Video · Vaquería Huachucocha", path: "assets/videos/vaqueria-huachucocha.mp4", poster: "assets/gallery/elaboracion-queso.webp", title: "Vaquería Huachucocha", caption: "Tradición productiva" },
+  chacas: { label: "Video · Experiencia en Chacas", path: "assets/videos/experiencia-chacas.mp4", poster: "assets/gallery/equipo-chacas.webp", title: "Una experiencia en Chacas", caption: "El corazón de Conchucos" },
+  historia: { label: "Nosotros · Historia del logotipo", path: "assets/historia-marca.jpg", alt: "Historia y significado del logotipo de Rimaturismo Perú" },
+  museo: { label: "Nosotros · Museo Casa La Torre Jara", path: "assets/gallery/museo-casa-torre-jara.webp", alt: "Visitantes en el Museo Casa La Torre Jara de Chacas", caption: "Museo Casa La Torre Jara, espacio que conserva la historia del Padre Ugo de Censi." },
+  guia: { label: "Galería · Guía local", path: "assets/gallery/guia-local.webp", alt: "Guía local explicando una experiencia" },
+  vitral: { label: "Galería · Taller de vitrales", path: "assets/gallery/taller-vitral.webp", alt: "Visitantes conociendo el trabajo de vitrales" },
+  cultura: { label: "Galería · Experiencia cultural", path: "assets/gallery/experiencia-cultural.webp", alt: "Grupo en una experiencia cultural" },
+  queso: { label: "Galería · Elaboración de queso", path: "assets/gallery/elaboracion-queso.webp", alt: "Visitantes observando la elaboración de queso" },
+  promperu: { label: "Guía de Chacas · PROMPERÚ", path: "assets/gallery/promperu.png", alt: "PROMPERÚ" },
+  pueblos: { label: "Guía de Chacas · Pueblos con Encanto", path: "assets/gallery/pueblos-con-encanto.jpg", alt: "Pueblos con Encanto" },
+});
 const CATALOGS = Object.freeze({
   conchucos: { slug: "tours-en-chacas", title: "Tours en Chacas y el Callejón de Conchucos", summary: "Explora Punta Olímpica, la iglesia de Chacas, el Santuario de Pomallucay y las lagunas de Conchucos. Compara itinerarios y consulta por WhatsApp desde dónde comienza tu ruta.", image: CHACAS_IMAGE, alt: "Iglesia de Chacas y estatua frente a la plaza" },
   huaylas: { slug: "tours-en-huaraz", title: "Tours en Huaraz y el Callejón de Huaylas", summary: "Compara rutas a la Laguna 69, Laguna Parón, Llanganuco, Pastoruri y otros destinos del catálogo de Áncash. Revisa la dificultad y lo que incluye cada experiencia antes de reservar.", image: "assets/gallery/portada-chacas.webp", alt: "Panorámica de Chacas, Áncash" },
@@ -85,10 +102,40 @@ function safeList(value, maxItems = 20) {
     .slice(0, maxItems);
 }
 
+function normalizeFrame(frame) {
+  if (!frame || typeof frame !== "object") return null;
+  const bounded = (value, min, max, fallback) => {
+    const number = Number(value);
+    return Number.isFinite(number) ? Math.max(min, Math.min(number, max)) : fallback;
+  };
+  return { fit: frame.fit === "contain" ? "contain" : "cover", x: bounded(frame.x, 0, 100, 50),
+    y: bounded(frame.y, 0, 100, 50), zoom: bounded(frame.zoom, 1, 3, 1) };
+}
+
+function frameStyle(value) {
+  const frame = normalizeFrame(value);
+  if (!frame) return "";
+  if (frame.fit === "contain") return "object-fit:contain;object-position:50% 50%";
+  let style = `object-fit:cover;object-position:${frame.x}% ${frame.y}%`;
+  if (frame.zoom > 1) {
+    const margin = 100 - 100 / frame.zoom;
+    const left = margin * frame.x / 100;
+    const top = margin * frame.y / 100;
+    style += `;object-view-box:inset(${top}% ${margin - left}% ${margin - top}% ${left}%)`;
+  }
+  return style;
+}
+
+function frameAttribute(frame) {
+  const style = frameStyle(frame);
+  return style ? ` data-framed="true" style="${style}"` : "";
+}
+
 function safeImage(value) {
   const path = safeString(value?.path, 250).replace(/^\.\//, "");
   if (!/^(assets\/(tours|uploads|gallery)\/[a-zA-Z0-9._/-]+)$/.test(path) || path.includes("..") || path.includes("//")) return null;
-  return { path, alt: safeString(value?.alt, 180) || "Imagen de la experiencia" };
+  const frame = normalizeFrame(value?.frame);
+  return { path, alt: safeString(value?.alt, 180) || "Imagen de la experiencia", ...(frame && { frame }) };
 }
 
 function safeVideo(value) {
@@ -119,24 +166,39 @@ function normalizeState(input) {
   const source = input && typeof input === "object" ? input : {};
   const siteSource = source.site && typeof source.site === "object" ? source.site : {};
   const whatsapp = safeString(siteSource.whatsapp, 20).replace(/\D/g, "") || "51970773171";
+  const homeMedia = Object.fromEntries(Object.entries(HOME_MEDIA).map(([key, original]) => {
+    const value = siteSource.homeMedia?.[key];
+    const fallback = key === "portada" ? safeAssetPath(siteSource.coverImage, original.path) :
+      key === "museo" ? safeAssetPath(siteSource.museumImage, original.path) : original.path;
+    const frame = normalizeFrame(value?.frame);
+    const item = original.poster
+      ? { path: safeVideo(value?.path) || fallback, poster: safeAssetPath(value?.poster, original.poster),
+        title: safeString(value?.title, 180) || original.title, caption: safeString(value?.caption ?? original.caption, 400) }
+      : { path: safeAssetPath(value?.path, fallback), alt: safeString(value?.alt, 180) || original.alt };
+    if (key === "museo") item.caption = safeString(value?.caption ?? original.caption, 400);
+    if (frame) item.frame = frame;
+    return [key, item];
+  }));
+  const phoneDisplay = safeString(siteSource.whatsappDisplay, 30);
   const site = {
     name: "Rima Turismo Perú",
     legalName: safeString(siteSource.legalName, 120) || "Pablo Acosta Padilla",
     ruc: safeString(siteSource.ruc, 20) || "10440262398",
     whatsapp,
-    whatsappDisplay: safeString(siteSource.whatsappDisplay, 30) || formatPhone(whatsapp),
+    whatsappDisplay: phoneDisplay.replace(/\D/g, "") === whatsapp ? phoneDisplay : formatPhone(whatsapp),
     email: safeString(siteSource.email, 160).toLowerCase(),
     baseUrl: PUBLIC_ORIGIN,
     description: HOME_DESCRIPTION,
     address: safeString(siteSource.address, 300),
     facebook: safeHttpsUrl(siteSource.facebook, "https://www.facebook.com/share/1Cz4TkMTCY/?mibextid=wwXIfr"),
     tiktok: safeHttpsUrl(siteSource.tiktok, "https://www.tiktok.com/@rimaturismoperu"),
-    claimsBookUrl: safeHttpsUrl(siteSource.claimsBookUrl, "https://www.librovirtual.pe/r/acosta-padilla-pablo"),
+    claimsBookUrl: safeHttpsUrl(siteSource.claimsBookUrl, CLAIMS_BOOK_URL),
     privacyUrl: safeLocalPage(siteSource.privacyUrl, LEGAL_PAGES.privacy),
     termsUrl: safeLocalPage(siteSource.termsUrl, LEGAL_PAGES.terms),
     reservationsUrl: safeLocalPage(siteSource.reservationsUrl, LEGAL_PAGES.reservations),
-    coverImage: safeAssetPath(siteSource.coverImage, "assets/gallery/portada-chacas.webp"),
-    museumImage: safeAssetPath(siteSource.museumImage, "assets/gallery/museo-casa-torre-jara.webp"),
+    coverImage: homeMedia.portada.path,
+    museumImage: homeMedia.museo.path,
+    homeMedia,
   };
 
   const used = new Set();
@@ -149,6 +211,7 @@ function normalizeState(input) {
     const category = Object.hasOwn(CATEGORY_LABELS, raw?.category) ? raw.category : "conchucos";
     const images = (Array.isArray(raw?.images) ? raw.images : []).map(safeImage).filter(Boolean).slice(0, 8);
     const showPrice = raw?.showPrice !== false;
+    const videoFrame = normalizeFrame(raw?.videoFrame);
     return {
       id: slug,
       slug,
@@ -173,6 +236,7 @@ function normalizeState(input) {
       images,
       video: safeVideo(raw?.video),
       videoTitle: safeString(raw?.videoTitle, 180),
+      ...(videoFrame && { videoFrame }),
     };
   }).sort((a, b) => a.order - b.order || a.name.localeCompare(b.name, "es"));
 
@@ -212,7 +276,7 @@ function renderCard(tour, index) {
   const price = tour.showPrice && tour.priceLabel ? `<span>${escapeHtml(tour.priceLabel)}</span>` : "";
   return `<article class="tour-card reveal" data-category="${escapeHtml(tour.category)}">
   <a class="tour-card__image" href="${tourUrl(tour)}" aria-label="Ver itinerario de ${escapeHtml(tour.name)}">
-    <img src="/${escapeHtml(cover.path)}" alt="${escapeHtml(cover.alt)}" loading="${FALLBACK_PHOTOS[tour.slug] ? "eager" : "lazy"}" decoding="async"${imageFallback(tour, cover.path)} />
+    <img src="/${escapeHtml(cover.path)}" alt="${escapeHtml(cover.alt)}" loading="${FALLBACK_PHOTOS[tour.slug] ? "eager" : "lazy"}" decoding="async"${imageFallback(tour, cover.path)}${frameAttribute(cover.frame)} />
     <span class="tour-card__number">${String(index + 1).padStart(2, "0")}</span>
     <span class="tour-card__category">${escapeHtml(tour.categoryLabel)}</span>
   </a>
@@ -234,7 +298,27 @@ function replaceContactData(html, site) {
     .replace(/"telephone":\s*"[^"]+"/g, `"telephone": "${escapeHtml(site.whatsappDisplay)}"`)
     .replace(/href="mailto:[^"]+"/g, () => `href="mailto:${escapeHtml(site.email)}"`)
     .replace(/(>)[^<>\s]+@[^<>\s]+(<\/a>)/g, (_all, left, right) => left + escapeHtml(site.email) + right)
+    .replace(/(data-claims-book href=")[^"]+/g, (_all, prefix) => prefix + escapeHtml(site.claimsBookUrl))
     .replace(/(número de atención sea )\+\d[\d ]+\d/g, (_all, lead) => lead + escapeHtml(site.whatsappDisplay));
+}
+
+function renderHomeMedia(html, media) {
+  const setAttribute = (tag, name, value) => tag.replace(new RegExp(`(\\s${name}=")[^"]*"`), (_all, prefix) => prefix + escapeHtml(value) + '"');
+  const setFrame = (tag, frame) => tag.replace(/\s(?:data-framed|style)="[^"]*"/g, "")
+    .replace(/\s*\/?>$/, (ending) => frameAttribute(frame) + ending);
+  return html
+    .replace(/<img\b[^>]*\bdata-home-photo="([a-z]+)"[^>]*>/g, (tag, key) => {
+      const item = media[key];
+      return item ? setFrame(setAttribute(setAttribute(tag, "src", "/" + item.path), "alt", item.alt), item.frame) : tag;
+    })
+    .replace(/<video\b[^>]*\bdata-home-player="([a-z]+)"[^>]*>/g, (tag, key) => {
+      const item = media[key];
+      return item ? setFrame(setAttribute(tag, "poster", "/" + item.poster), item.frame) : tag;
+    })
+    .replace(/<source\b[^>]*\bdata-home-clip="([a-z]+)"[^>]*>/g, (tag, key) =>
+      media[key] ? setAttribute(tag, "src", "/" + media[key].path) : tag)
+    .replace(/(<(p|h3|figcaption) data-home-(title|caption)="([a-z]+)"[^>]*>)[\s\S]*?(<\/\2>)/g,
+      (element, start, _tag, field, key, end) => media[key] ? start + escapeHtml(media[key][field] || "") + end : element);
 }
 
 function websiteEntity(site) {
@@ -300,7 +384,8 @@ function buildIndex(indexTemplate, rawState) {
     .replace(/(data-filter="huaylas"[^>]*>Callejón de Huaylas <span>)\d+(<\/span>)/, `$1${counts.huaylas}$2`)
     .replace(/(data-filter="conchucos"[^>]*>Callejón de Conchucos <span>)\d+(<\/span>)/, `$1${counts.conchucos}$2`)
     .replace(/(data-filter="lima"[^>]*>Salidas desde Lima <span>)\d+(<\/span>)/, `$1${counts.lima}$2`);
-  return replaceContactData(html, site).replace(/(<footer class="site-footer"[\s\S]*?<\/footer>)/, () => siteFooter(site));
+  return replaceContactData(renderHomeMedia(html, site.homeMedia), site)
+    .replace(/(<footer class="site-footer"[\s\S]*?<\/footer>)/, () => siteFooter(site));
 }
 
 function renderList(items, fallback) {
@@ -350,10 +435,10 @@ function buildTour(tourInput, rawState, normalized = false) {
     ? `<aside class="price-card reveal"><p>Resumen de tarifa</p><h2>${escapeHtml(tour.priceLabel)}</h2><div>${escapeHtml(tour.priceDetail || "Solicita la tarifa total antes de reservar.")}</div><p class="price-card__note">Solicita una cotización escrita antes de realizar cualquier pago. La página no procesa pagos en línea.</p><a class="button button--whatsapp" href="${contactUrl}" target="_blank" rel="noopener noreferrer">${WHATSAPP_ICON}<span>Consultar por WhatsApp</span></a></aside>`
     : `<aside class="price-card reveal"><p>Coordina tu salida</p><h2>Consulta disponibilidad y condiciones</h2><div>La tarifa de esta experiencia especial se confirma directamente por WhatsApp.</div><p class="price-card__note">La página no procesa pagos en línea.</p><a class="button button--whatsapp" href="${contactUrl}" target="_blank" rel="noopener noreferrer">${WHATSAPP_ICON}<span>Consultar por WhatsApp</span></a></aside>`;
   const gallery = tour.images.length
-    ? tour.images.map((image) => `<button class="gallery-item js-lightbox" type="button" data-image="/${escapeHtml(image.path)}" data-alt="${escapeHtml(image.alt)}" aria-label="Ampliar imagen: ${escapeHtml(image.alt)}"><img src="/${escapeHtml(image.path)}" alt="${escapeHtml(image.alt)}" loading="lazy" decoding="async"${imageFallback(tour, image.path)} /><span>Ampliar</span></button>`).join("\n")
+    ? tour.images.map((image) => `<button class="gallery-item js-lightbox" type="button" data-image="/${escapeHtml(image.path)}" data-alt="${escapeHtml(image.alt)}" aria-label="Ampliar imagen: ${escapeHtml(image.alt)}"><img src="/${escapeHtml(image.path)}" alt="${escapeHtml(image.alt)}" loading="lazy" decoding="async"${imageFallback(tour, image.path)}${frameAttribute(image.frame)} /><span>Ampliar</span></button>`).join("\n")
     : `<div class="gallery-item gallery-item--message"><div><strong>Galería en preparación</strong><span>Próximamente se añadirán imágenes de esta experiencia.</span></div></div>`;
   const video = tour.video
-    ? `<section class="detail-video section"><div class="container detail-video__grid"><div><p class="eyebrow">Video de la experiencia</p><h2>${escapeHtml(tour.videoTitle || tour.name)}</h2></div><video controls preload="metadata" playsinline poster="../${escapeHtml(cover.path)}"><source src="../${escapeHtml(tour.video)}" type="video/mp4" /></video></div></section>`
+    ? `<section class="detail-video section"><div class="container detail-video__grid"><div><p class="eyebrow">Video de la experiencia</p><h2>${escapeHtml(tour.videoTitle || tour.name)}</h2></div><video controls preload="metadata" playsinline poster="../${escapeHtml(cover.path)}"${frameAttribute(tour.videoFrame)}><source src="../${escapeHtml(tour.video)}" type="video/mp4" /></video></div></section>`
     : "";
   const structured = {
     "@context": "https://schema.org",
@@ -387,7 +472,7 @@ function buildTour(tourInput, rawState, normalized = false) {
     <nav class="main-nav" id="menu-principal" aria-label="Navegación principal"><a href="../index.html">Inicio</a><a href="../index.html#experiencias">Experiencias</a><a href="../index.html#nosotros">Nosotros</a><a href="../index.html#reservas">Reservas</a><a href="../index.html#contacto">Contacto</a><a class="button button--small button--whatsapp" href="${waUrl(site)}" target="_blank" rel="noopener noreferrer">${WHATSAPP_ICON}<span>WhatsApp</span></a></nav>
   </div></header>
   <main id="contenido">
-    <section class="detail-hero"><img src="/${escapeHtml(cover.path)}" alt="${escapeHtml(cover.alt)}" fetchpriority="high"${imageFallback(tour, cover.path)} /><div class="detail-hero__overlay"></div><div class="container detail-hero__content">
+    <section class="detail-hero"><img src="/${escapeHtml(cover.path)}" alt="${escapeHtml(cover.alt)}" fetchpriority="high"${imageFallback(tour, cover.path)}${frameAttribute(cover.frame)} /><div class="detail-hero__overlay"></div><div class="container detail-hero__content">
       <nav class="breadcrumbs" aria-label="Ruta de navegación"><a href="/">Inicio</a><span>/</span><a href="${catalogUrl(tour.category)}">${escapeHtml(tour.categoryLabel)}</a><span>/</span><span>${escapeHtml(tour.name)}</span></nav>
       <p class="eyebrow eyebrow--light">${escapeHtml(tour.categoryLabel)} · ${escapeHtml(tour.type)}</p><h1>${escapeHtml(tour.name)}</h1><p>${escapeHtml(tour.cardDescription)}</p>
       <a class="button button--primary" href="${contactUrl}" target="_blank" rel="noopener noreferrer">${WHATSAPP_ICON}<span>Cotizar esta experiencia</span></a>
@@ -620,6 +705,12 @@ function rtToday(now = new Date()) {
   return parts.year + "-" + parts.month + "-" + parts.day;
 }
 
+function rtValidDate(date) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date || "")) return false;
+  const time = Date.parse(date + "T00:00:00Z");
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === date;
+}
+
 function rtRegion(cf, country) {
   if (country !== "PE") return "";
   const code = String(cf?.regionCode || "").toUpperCase().replace(/^PE-/, "");
@@ -655,9 +746,16 @@ async function writeStats(request, env, cors, { readJson }) {
 
 async function readStats(url, env, cors, { json }) {
   if (!env.RIMA_STATS) return json({ ok: true, enabled: false }, 200, cors);
-  const period = Object.hasOwn(rtStatsPeriods, url.searchParams.get("periodo")) ? url.searchParams.get("periodo") : "mes";
-  const end = rtToday();
-  const start = new Date(Date.parse(end + "T00:00:00Z") - (rtStatsPeriods[period] - 1) * 86_400_000).toISOString().slice(0, 10);
+  const requested = url.searchParams.get("periodo");
+  const custom = requested === "personalizado" || url.searchParams.has("desde") || url.searchParams.has("hasta");
+  const period = custom ? "personalizado" : Object.hasOwn(rtStatsPeriods, requested) ? requested : "mes";
+  const today = rtToday();
+  const end = custom ? url.searchParams.get("hasta") : today;
+  const start = custom ? url.searchParams.get("desde") :
+    new Date(Date.parse(today + "T00:00:00Z") - (rtStatsPeriods[period] - 1) * 86_400_000).toISOString().slice(0, 10);
+  if (custom && (!rtValidDate(start) || !rtValidDate(end) || start > end || end > today)) {
+    return json({ ok: false, error: "Elige una fecha inicial y una final válidas, hasta el día de hoy en Perú." }, 400, cors);
+  }
   const bound = (query) => env.RIMA_STATS.prepare(query).bind(start, end);
   const all = " FROM stats_daily WHERE day BETWEEN ?1 AND ?2";
   const counts = "COALESCE(SUM(views),0) AS views,COALESCE(SUM(clicks),0) AS clicks";
@@ -695,6 +793,8 @@ const mediaKinds = {
   "image/webp": ["webp", "webp"],
   "video/mp4": ["mp4", "mp4"],
 };
+const pagesFileLimit = 20_000;
+const generatedAssets = 8; // Imágenes incorporadas y versiones del CSS y JavaScript.
 
 function mediaMatches(bytes, kind) {
   const ascii = (i, s) => Array.from(s).every((c, j) => bytes[i + j] === c.charCodeAt(0));
@@ -706,7 +806,8 @@ function mediaMatches(bytes, kind) {
 
 async function readOriginalMedia(request, limit, httpError) {
   const size = Number(request.headers.get("Content-Length") || 0);
-  if (size > limit) throw httpError(413, "El archivo supera el límite. No se ha comprimido ni cargado.");
+  const tooLarge = () => httpError(413, `El archivo supera el límite de ${limit / 1024 ** 2} MiB. El original no se cargó.`);
+  if (size > limit) throw tooLarge();
   if (!request.body) throw httpError(400, "No se recibió ningún archivo.");
   const reader = request.body.getReader();
   const chunks = [];
@@ -718,7 +819,7 @@ async function readOriginalMedia(request, limit, httpError) {
       total += value.byteLength;
       if (total > limit) {
         reader.cancel().catch(() => {});
-        throw httpError(413, "El archivo supera el límite. No se ha comprimido ni cargado.");
+        throw tooLarge();
       }
       chunks.push(value);
     }
@@ -748,9 +849,11 @@ async function keepOriginalMedia(request, env, cors, url, services) {
   const name = slugify(rawName.replace(/\.[^.]+$/, "")).slice(0, 42) || "archivo";
   const bytes = await readOriginalMedia(request, MEDIA_LIMITS[kind], httpError);
   if (!mediaMatches(bytes, kind)) throw httpError(415, "El formato real del archivo no coincide con el formato seleccionado.");
-  const shortId = crypto.randomUUID().slice(0, 8);
+  const draftId = url.searchParams.get("id");
+  const reusable = /^[a-f0-9]{16}$/.test(draftId || "");
+  const shortId = reusable ? draftId : crypto.randomUUID().slice(0, 8);
   const path = "assets/uploads/" + tour + "-" + name + "-" + shortId + "." + extension;
-  return saveMedia(env, cors, bytes, path, name, services);
+  return saveMedia(env, cors, bytes, path, name, services, reusable);
 }
 
 async function keepLegacyImage(request, env, cors, limit, services) {
@@ -766,14 +869,29 @@ async function keepLegacyImage(request, env, cors, limit, services) {
   return saveMedia(env, cors, bytes, path, "foto", services);
 }
 
-async function saveMedia(env, cors, bytes, path, name, { httpError, readRepoTree, github, commitToRepo, json }) {
+async function saveMedia(env, cors, bytes, path, name, { httpError, readRepoTree, github, commitToRepo, json }, reusable = false) {
   const snapshot = await readRepoTree(env);
   const used = storageBytes(snapshot.tree);
-  if (snapshot.tree.some((item) => item.path === path)) throw httpError(409, "Ya existe un archivo con esa dirección.");
+  const existing = snapshot.tree.find((item) => item.path === path);
+  if (existing) {
+    const sameSize = Number(existing.size) === bytes.length;
+    if (reusable && sameSize) {
+      const header = new TextEncoder().encode("blob " + bytes.length + "\0");
+      const blob = new Uint8Array(header.length + bytes.length);
+      blob.set(header);
+      blob.set(bytes, header.length);
+      const sha = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-1", blob)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+      if (sha === existing.sha) return json({ ok: true, path, size: bytes.length, usedBytes: used, maximumBytes: MAX_MEDIA_BYTES }, 200, cors);
+    }
+    throw httpError(409, "Ya existe otro archivo con esa dirección.");
+  }
+  if (snapshot.tree.filter((item) => item.type === "blob").length + generatedAssets >= pagesFileLimit) {
+    throw httpError(413, "Se alcanzó el límite de archivos de Cloudflare Pages. Retira contenido antes de hacer otra carga.");
+  }
   if (used + bytes.length > MAX_MEDIA_BYTES) throw httpError(413, "La carga superaría el máximo de 1 GB de archivos activos. Retira contenido antes de cargar otra vez.");
   const blob = await github(env, "/git/blobs", { method: "POST", encodedBody: '{"encoding":"base64","content":"' + originalBase64(bytes) + '"}' });
   const entries = [{ path, mode: "100644", type: "blob", sha: blob.sha }];
-  await commitToRepo(env, snapshot, entries, "Archivo original cargado desde el panel: " + name);
+  await commitToRepo(env, snapshot, entries, "[CF-Pages-Skip] Archivo original cargado desde el panel: " + name);
   return json({ ok: true, path, size: bytes.length, usedBytes: used + bytes.length, maximumBytes: MAX_MEDIA_BYTES }, 200, cors);
 }
 
@@ -1081,6 +1199,14 @@ async function publish(request, env, cors) {
   state.site.baseUrl = publicSiteUrl(env);
   if (!/^51\d{9}$/.test(state.site.whatsapp)) throw httpError(400, "El WhatsApp debe tener 11 dígitos y comenzar con 51.");
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(state.site.email)) throw httpError(400, "El correo electrónico no es válido.");
+  if (body.state.site?.claimsBookUrl) {
+    try {
+      const book = new URL(body.state.site.claimsBookUrl);
+      if (book.protocol !== "https:" || book.username || book.password || book.href.length > 500) throw new Error();
+    } catch {
+      throw httpError(400, "Usa el enlace público del Libro de Reclamaciones con https://.");
+    }
+  }
   if (!state.tours.length) throw httpError(400, "Debe existir al menos una experiencia.");
 
   const snapshot = await readRepoTree(env);
@@ -1095,6 +1221,10 @@ async function publish(request, env, cors) {
       throw httpError(409, "No se encontró una foto o video del catálogo en el repositorio. Recarga el panel y revisa esa experiencia.");
     }
   }
+  const homeMedia = (catalog) => Object.values(catalog.site.homeMedia).flatMap(({ path, poster }) => [path, poster].filter(Boolean));
+  if (homeMedia(state).some((path) => path.startsWith("assets/uploads/") && !existing.has(path))) {
+    throw httpError(409, "No se encontró una foto o un video de la página. Revisa el archivo antes de publicar.");
+  }
 
   const textEntries = await mapLimit(Object.entries(files), 5, async ([path, content]) => {
     const blob = await github(env, "/git/blobs", { method: "POST", body: { content, encoding: "utf-8" } });
@@ -1107,7 +1237,10 @@ async function publish(request, env, cors) {
     const path = `tours/${tour.slug}.html`;
     if (existing.has(path)) entries.push({ path, mode: "100644", type: "blob", sha: null });
   });
-  const media = (catalog) => catalog.tours.flatMap((tour) => [...tour.images.map((image) => image.path), tour.video].filter(Boolean));
+  const media = (catalog) => [
+    ...homeMedia(catalog),
+    ...catalog.tours.flatMap((tour) => [...tour.images.map((image) => image.path), tour.video].filter(Boolean)),
+  ];
   const currentMedia = new Set(media(state));
   const oldManagedMedia = new Set(media(oldState).filter((path) => path.startsWith("assets/uploads/")));
   oldManagedMedia.forEach((path) => { if (!currentMedia.has(path) && existing.has(path)) entries.push({ path, mode: "100644", type: "blob", sha: null }); });
