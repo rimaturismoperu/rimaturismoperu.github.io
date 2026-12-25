@@ -368,7 +368,12 @@ ul { margin-top: 0; }
 .route-notes p { margin: 0; padding: 13px 0; border-bottom: 1px solid #dde5dc; overflow-wrap: break-word; }
 .route-notes p:first-child { padding-top: 0; }
 .route-notes p:last-child { border: 0; }
-:is(#experiencias, #reservas, #nosotros, #contacto, #rutas, #registro-turistico) { scroll-margin-top: 86px; }
+:is(#experiencias, #reservas, #nosotros, #contacto, #rutas, #registro-turistico, #chacas-pueblo-con-encanto) { scroll-margin-top: 86px; }
+.destination-recognition { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(24px, 5vw, 60px); align-items: center; }
+.destination-recognition h2 { margin-bottom: 14px; font-size: clamp(2rem, 4vw, 3.3rem); }
+.destination-recognition a { color: var(--forest-900); font-weight: 800; text-decoration: underline; text-underline-offset: .2em; }
+.destination-recognition__logos { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.destination-recognition__logos img { width: 100%; height: auto; aspect-ratio: 2 / 1; object-fit: contain; padding: clamp(10px, 2vw, 20px); border-radius: 14px; background: var(--white); }
 
 @supports not (overflow: clip) {
   html, body { overflow-x: hidden; }
@@ -468,7 +473,7 @@ ul { margin-top: 0; }
   .tour-card__image { height: 245px; }
   .filters { width: 100%; max-width: 100%; flex-wrap: wrap; gap: 7px; padding-bottom: 8px; }
   .filter-button { flex: 0 1 auto; max-width: 100%; }
-  .guide-hero__grid, .responsible__grid { grid-template-columns: 1fr; }
+  .guide-hero__grid, .responsible__grid, .destination-recognition { grid-template-columns: 1fr; }
   .video-grid { grid-template-columns: 1fr; }
   .video-card--wide { grid-column: auto; }
   .video-card video, .video-card--wide video { height: 500px; }
