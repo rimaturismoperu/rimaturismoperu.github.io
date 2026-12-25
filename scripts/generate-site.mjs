@@ -9,6 +9,8 @@ const indexTemplate = await readFile(resolve(root, "index.html"), "utf8");
 const encodedMedia = [
   ["protegeme.webp.base64", "afiche-protegeme-mincetur.webp"],
   ["distintivo-agencia-registrada.webp.base64", "distintivo-agencia-registrada.webp"],
+  ["promperu.png.base64", "promperu.png"],
+  ["pueblos-con-encanto.jpg.base64", "pueblos-con-encanto.jpg"],
   ["chacas-iglesia-estatua.webp.base64", "chacas-iglesia-estatua.webp"],
   ["chacas-punta-olimpica-compartir.jpg.base64", "chacas-punta-olimpica-compartir.jpg"],
 ];
@@ -21,7 +23,8 @@ for (const [source, name] of encodedMedia) {
   const bytes = Buffer.from(encoded, "base64");
   const webp = bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP";
   const jpeg = bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
-  if (!(name.endsWith(".webp") ? webp : jpeg)) throw new Error(`Formato de imagen inválido en ${source}.`);
+  const png = bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+  if (!(name.endsWith(".webp") ? webp : name.endsWith(".png") ? png : jpeg)) throw new Error(`Formato de imagen inválido en ${source}.`);
   const path = `assets/gallery/${name}`;
   await mkdir(dirname(resolve(root, path)), { recursive: true });
   await writeFile(resolve(root, path), bytes);
