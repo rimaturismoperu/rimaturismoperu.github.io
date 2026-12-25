@@ -300,6 +300,14 @@ async function publish(request, env, cors) {
   state.site.baseUrl = publicSiteUrl(env);
   if (!/^51\d{9}$/.test(state.site.whatsapp)) throw httpError(400, "El WhatsApp debe tener 11 dígitos y comenzar con 51.");
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(state.site.email)) throw httpError(400, "El correo electrónico no es válido.");
+  if (body.state.site?.claimsBookUrl) {
+    try {
+      const book = new URL(body.state.site.claimsBookUrl);
+      if (book.protocol !== "https:" || book.username || book.password || book.href.length > 500) throw new Error();
+    } catch {
+      throw httpError(400, "Usa el enlace público del Libro de Reclamaciones con https://.");
+    }
+  }
   if (!state.tours.length) throw httpError(400, "Debe existir al menos una experiencia.");
 
   const snapshot = await readRepoTree(env);
@@ -314,6 +322,10 @@ async function publish(request, env, cors) {
       throw httpError(409, "No se encontró una foto o video del catálogo en el repositorio. Recarga el panel y revisa esa experiencia.");
     }
   }
+  const homeMedia = (catalog) => Object.values(catalog.site.homeMedia).flatMap(({ path, poster }) => [path, poster].filter(Boolean));
+  if (homeMedia(state).some((path) => path.startsWith("assets/uploads/") && !existing.has(path))) {
+    throw httpError(409, "No se encontró una foto o un video de la página. Revisa el archivo antes de publicar.");
+  }
 
   const textEntries = await mapLimit(Object.entries(files), 5, async ([path, content]) => {
     const blob = await github(env, "/git/blobs", { method: "POST", body: { content, encoding: "utf-8" } });
@@ -326,7 +338,10 @@ async function publish(request, env, cors) {
     const path = `tours/${tour.slug}.html`;
     if (existing.has(path)) entries.push({ path, mode: "100644", type: "blob", sha: null });
   });
-  const media = (catalog) => catalog.tours.flatMap((tour) => [...tour.images.map((image) => image.path), tour.video].filter(Boolean));
+  const media = (catalog) => [
+    ...homeMedia(catalog),
+    ...catalog.tours.flatMap((tour) => [...tour.images.map((image) => image.path), tour.video].filter(Boolean)),
+  ];
   const currentMedia = new Set(media(state));
   const oldManagedMedia = new Set(media(oldState).filter((path) => path.startsWith("assets/uploads/")));
   oldManagedMedia.forEach((path) => { if (!currentMedia.has(path) && existing.has(path)) entries.push({ path, mode: "100644", type: "blob", sha: null }); });
