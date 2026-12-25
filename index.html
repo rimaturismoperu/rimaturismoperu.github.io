@@ -215,7 +215,7 @@
 </header>
   <main id="contenido">
     <section class="hero" id="inicio" aria-labelledby="hero-title">
-      <img class="hero__image" src="/assets/gallery/portada-chacas.webp" alt="Vista panorámica de la plaza, la iglesia y el pueblo de Chacas en Áncash" fetchpriority="high" />
+      <img class="hero__image" data-home-photo="portada" src="/assets/gallery/portada-chacas.webp" alt="Vista panorámica de la plaza, la iglesia y el pueblo de Chacas en Áncash" fetchpriority="high" />
       <div class="hero__overlay"></div>
       <div class="container hero__content">
         <div class="hero__copy reveal">
@@ -250,8 +250,8 @@
           </div>
         </div>
         <div class="identity__collage reveal">
-          <figure class="identity__main"><img src="assets/gallery/equipo-chacas.webp" alt="Equipo y visitantes de Rimaturismo Perú frente a la iglesia de Chacas" loading="lazy" /></figure>
-          <figure class="identity__small"><img src="assets/gallery/guia-visitantes.webp" alt="Guía de Rimaturismo Perú junto a sus visitantes" loading="lazy" /></figure>
+          <figure class="identity__main"><img data-home-photo="equipo" src="assets/gallery/equipo-chacas.webp" alt="Equipo y visitantes de Rimaturismo Perú frente a la iglesia de Chacas" loading="lazy" /></figure>
+          <figure class="identity__small"><img data-home-photo="visitantes" src="assets/gallery/guia-visitantes.webp" alt="Guía de Rimaturismo Perú junto a sus visitantes" loading="lazy" /></figure>
           <div class="identity__seal"><strong>Chacas</strong><span>Áncash · Perú</span></div>
         </div>
       </div>
@@ -564,16 +564,16 @@ Además, nuestro paquete incluye la visita al impresionante Santuario de Pomallu
         <div class="section-heading reveal"><p class="eyebrow">Experiencias reales</p><h2 id="videos-title">Así se viven nuestras rutas.</h2></div>
         <div class="video-grid">
           <article class="video-card reveal">
-            <video controls preload="metadata" playsinline poster="assets/gallery/grupo-huaraz.webp"><source src="assets/videos/city-tour-huaraz.mp4" type="video/mp4" /></video>
-            <div><p>Ciudad y cultura</p><h3>City Tour Huaraz</h3></div>
+            <video data-home-player="huaraz" controls preload="metadata" playsinline poster="assets/gallery/grupo-huaraz.webp"><source data-home-clip="huaraz" src="assets/videos/city-tour-huaraz.mp4" type="video/mp4" /></video>
+            <div><p data-home-caption="huaraz">Ciudad y cultura</p><h3 data-home-title="huaraz">City Tour Huaraz</h3></div>
           </article>
           <article class="video-card reveal">
-            <video controls preload="metadata" playsinline poster="assets/gallery/elaboracion-queso.webp"><source src="assets/videos/vaqueria-huachucocha.mp4" type="video/mp4" /></video>
-            <div><p>Tradición productiva</p><h3>Vaquería Huachucocha</h3></div>
+            <video data-home-player="huachucocha" controls preload="metadata" playsinline poster="assets/gallery/elaboracion-queso.webp"><source data-home-clip="huachucocha" src="assets/videos/vaqueria-huachucocha.mp4" type="video/mp4" /></video>
+            <div><p data-home-caption="huachucocha">Tradición productiva</p><h3 data-home-title="huachucocha">Vaquería Huachucocha</h3></div>
           </article>
           <article class="video-card video-card--wide reveal">
-            <video controls preload="metadata" playsinline poster="assets/gallery/equipo-chacas.webp"><source src="assets/videos/experiencia-chacas.mp4" type="video/mp4" /></video>
-            <div><p>El corazón de Conchucos</p><h3>Una experiencia en Chacas</h3></div>
+            <video data-home-player="chacas" controls preload="metadata" playsinline poster="assets/gallery/equipo-chacas.webp"><source data-home-clip="chacas" src="assets/videos/experiencia-chacas.mp4" type="video/mp4" /></video>
+            <div><p data-home-caption="chacas">El corazón de Conchucos</p><h3 data-home-title="chacas">Una experiencia en Chacas</h3></div>
           </article>
         </div>
       </div>
@@ -582,7 +582,7 @@ Además, nuestro paquete incluye la visita al impresionante Santuario de Pomallu
     <section class="about section" id="nosotros" aria-labelledby="about-title">
       <div class="container about__grid">
         <div class="about__story reveal">
-          <img src="assets/historia-marca.jpg" alt="Historia y significado del logotipo de Rimaturismo Perú" loading="lazy" />
+          <img data-home-photo="historia" src="assets/historia-marca.jpg" alt="Historia y significado del logotipo de Rimaturismo Perú" loading="lazy" />
         </div>
         <div class="about__copy reveal">
           <p class="eyebrow">Nuestra historia</p>
@@ -590,18 +590,32 @@ Además, nuestro paquete incluye la visita al impresionante Santuario de Pomallu
           <p>Rimaturismo Perú representa la gente, la historia y la belleza natural de este rincón de los Andes.</p>
           <p>Su identidad reúne al “manca carga”, la tradición de talla en madera y la flor rima rima: símbolos de trabajo, arte y conexión con la tierra.</p>
           <figure class="about__photo">
-            <img src="assets/gallery/museo-casa-torre-jara.webp" alt="Visitantes en el Museo Casa La Torre Jara de Chacas" loading="lazy" />
-            <figcaption>Museo Casa La Torre Jara, espacio que conserva la historia del Padre Ugo de Censi.</figcaption>
+            <img data-home-photo="museo" src="assets/gallery/museo-casa-torre-jara.webp" alt="Visitantes en el Museo Casa La Torre Jara de Chacas" loading="lazy" />
+            <figcaption data-home-caption="museo">Museo Casa La Torre Jara, espacio que conserva la historia del Padre Ugo de Censi.</figcaption>
           </figure>
         </div>
       </div>
     </section>
 
+    <section class="section section--compact section--soft" id="chacas-pueblo-con-encanto" aria-labelledby="chacas-reconocimiento-title">
+      <div class="container destination-recognition">
+        <div>
+          <h2 id="chacas-reconocimiento-title">Chacas, Pueblo con Encanto</h2>
+          <p>En Chacas, la talla en madera, los vitrales y la arquitectura andina cuentan la historia de un pueblo que MINCETUR reconoció en 2024.</p>
+          <a href="https://target2.promperu.gob.pe/noticias/chacas-es-reconocido-como-el-decimosegundo-pueblo-con-encanto-del-peru" target="_blank" rel="noopener noreferrer">Conoce el reconocimiento en PROMPERÚ ↗</a>
+        </div>
+        <div class="destination-recognition__logos">
+          <img data-home-photo="promperu" src="/assets/gallery/promperu.png" width="1620" height="697" alt="PROMPERÚ" loading="lazy" decoding="async" />
+          <img data-home-photo="pueblos" src="/assets/gallery/pueblos-con-encanto.jpg" width="344" height="146" alt="Pueblos con Encanto" loading="lazy" decoding="async" />
+        </div>
+      </div>
+    </section>
+
     <section class="gallery-strip" aria-label="Galería de experiencias">
-      <img src="assets/gallery/guia-local.webp" alt="Guía local explicando una experiencia" loading="lazy" />
-      <img src="assets/gallery/taller-vitral.webp" alt="Visitantes conociendo el trabajo de vitrales" loading="lazy" />
-      <img src="assets/gallery/experiencia-cultural.webp" alt="Grupo en una experiencia cultural" loading="lazy" />
-      <img src="assets/gallery/elaboracion-queso.webp" alt="Visitantes observando la elaboración de queso" loading="lazy" />
+      <img data-home-photo="guia" src="assets/gallery/guia-local.webp" alt="Guía local explicando una experiencia" loading="lazy" />
+      <img data-home-photo="vitral" src="assets/gallery/taller-vitral.webp" alt="Visitantes conociendo el trabajo de vitrales" loading="lazy" />
+      <img data-home-photo="cultura" src="assets/gallery/experiencia-cultural.webp" alt="Grupo en una experiencia cultural" loading="lazy" />
+      <img data-home-photo="queso" src="assets/gallery/elaboracion-queso.webp" alt="Visitantes observando la elaboración de queso" loading="lazy" />
     </section>
 
     <section class="booking section" id="reservas" aria-labelledby="booking-title">
@@ -642,7 +656,7 @@ Además, nuestro paquete incluye la visita al impresionante Santuario de Pomallu
           <a href="/politicas-de-reserva">Políticas de reserva <span>Conoce las condiciones</span></a>
           <a href="/terminos-y-condiciones">Términos y condiciones <span>Información del servicio</span></a>
           <a href="/politica-de-privacidad">Política de privacidad <span>Protección de datos</span></a>
-          <a href="https://www.librovirtual.pe/r/acosta-padilla-pablo" target="_blank" rel="noopener noreferrer">Libro de Reclamaciones <span>Abrir canal oficial ↗</span></a>
+          <a data-claims-book href="https://www.librovirtual.pe/r/rimaturismoperu" target="_blank" rel="noopener noreferrer">Libro de Reclamaciones <span>Abrir canal oficial ↗</span></a>
         </div>
       </div>
     </section>
@@ -661,7 +675,7 @@ Además, nuestro paquete incluye la visita al impresionante Santuario de Pomallu
       </div>
     </section>
   </main>
-  <footer class="site-footer" id="contacto"><div class="container footer__grid"><div class="footer__brand"><img src="/assets/logo-oscuro.jpg" alt="Rima Turismo Perú" /><p>Experiencias auténticas para descubrir Áncash desde una mirada local.</p></div><div><h2>Contacto oficial</h2><ul><li><a href="tel:+51970773171">+51 970 773 171</a></li><li><a href="mailto:rimaturismoperu@hotmail.com">rimaturismoperu@hotmail.com</a></li><li>Atención exclusivamente virtual</li><li><a href="https://www.facebook.com/share/1Cz4TkMTCY/?mibextid=wwXIfr" target="_blank" rel="noopener noreferrer">Facebook</a></li><li><a href="https://www.tiktok.com/@rimaturismoperu" target="_blank" rel="noopener noreferrer">TikTok</a></li></ul></div><div><h2>Datos de la empresa</h2><ul><li>Rima Turismo Perú</li><li>Titular: Pablo Acosta Padilla</li><li>RUC 10440262398</li><li><strong>Dirección de contacto</strong><br />Jr. Lima 0 G, S/N, frente al Hotel Mirador Loungs, Chacas, Asunción, Áncash</li></ul></div><div><h2>Información y políticas</h2><ul><li><a href="/politicas-de-reserva">Políticas de reserva</a></li><li><a href="/terminos-y-condiciones">Términos y condiciones</a></li><li><a href="/politica-de-privacidad">Política de privacidad</a></li><li><a href="https://www.librovirtual.pe/r/acosta-padilla-pablo" target="_blank" rel="noopener noreferrer">Libro de Reclamaciones</a></li><li><a href="/turismo-responsable">Protégeme · Turismo responsable</a></li><li>La web no procesa pagos en línea.</li></ul></div></div><div class="container footer__bottom"><span>© <span id="year"></span> Rima Turismo Perú</span><span>Viaja informado · Respeta las comunidades y la naturaleza</span></div></footer>
+  <footer class="site-footer" id="contacto"><div class="container footer__grid"><div class="footer__brand"><img src="/assets/logo-oscuro.jpg" alt="Rima Turismo Perú" /><p>Experiencias auténticas para descubrir Áncash desde una mirada local.</p></div><div><h2>Contacto oficial</h2><ul><li><a href="tel:+51970773171">+51 970 773 171</a></li><li><a href="mailto:rimaturismoperu@hotmail.com">rimaturismoperu@hotmail.com</a></li><li>Atención exclusivamente virtual</li><li><a href="https://www.facebook.com/share/1Cz4TkMTCY/?mibextid=wwXIfr" target="_blank" rel="noopener noreferrer">Facebook</a></li><li><a href="https://www.tiktok.com/@rimaturismoperu" target="_blank" rel="noopener noreferrer">TikTok</a></li></ul></div><div><h2>Datos de la empresa</h2><ul><li>Rima Turismo Perú</li><li>Titular: Pablo Acosta Padilla</li><li>RUC 10440262398</li><li><strong>Dirección de contacto</strong><br />Jr. Lima 0 G, S/N, frente al Hotel Mirador Loungs, Chacas, Asunción, Áncash</li></ul></div><div><h2>Información y políticas</h2><ul><li><a href="/politicas-de-reserva">Políticas de reserva</a></li><li><a href="/terminos-y-condiciones">Términos y condiciones</a></li><li><a href="/politica-de-privacidad">Política de privacidad</a></li><li><a href="https://www.librovirtual.pe/r/rimaturismoperu" target="_blank" rel="noopener noreferrer">Libro de Reclamaciones</a></li><li><a href="/turismo-responsable">Protégeme · Turismo responsable</a></li><li>La web no procesa pagos en línea.</li></ul></div></div><div class="container footer__bottom"><span>© <span id="year"></span> Rima Turismo Perú</span><span>Viaja informado · Respeta las comunidades y la naturaleza</span></div></footer>
   <a class="floating-whatsapp" href="https://wa.me/51970773171?text=Hola%20Rimaturismo%20Per%C3%BA%2C%20deseo%20informaci%C3%B3n%20para%20planificar%20mi%20viaje." target="_blank" rel="noopener noreferrer" aria-label="Conversar con Rimaturismo Perú por WhatsApp">
   <svg class="wa-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
   <path fill="currentColor" d="M13.601 2.326A7.854 7.854 0 0 0 7.994 0C3.627 0 .068 3.558.064 7.926c0 1.399.366 2.76 1.057 3.965L0 16l4.204-1.102a7.933 7.933 0 0 0 3.79.965h.004c4.368 0 7.926-3.558 7.93-7.93a7.898 7.898 0 0 0-2.327-5.607ZM7.994 14.521a6.573 6.573 0 0 1-3.356-.92l-.24-.144-2.494.654.666-2.433-.156-.251a6.56 6.56 0 0 1-1.007-3.505c0-3.626 2.957-6.584 6.591-6.584a6.546 6.546 0 0 1 4.66 1.931 6.557 6.557 0 0 1 1.928 4.66c-.004 3.639-2.961 6.592-6.592 6.592Zm3.615-4.934c-.197-.099-1.17-.578-1.353-.646-.182-.066-.315-.099-.445.099-.133.197-.513.646-.629.775-.116.133-.232.148-.43.05-.197-.1-.836-.308-1.592-.985-.59-.525-.985-1.174-1.101-1.371-.116-.198-.013-.306.087-.404.089-.088.197-.23.296-.346.1-.116.133-.198.198-.33.066-.133.033-.248-.017-.347-.05-.099-.445-1.074-.61-1.47-.16-.389-.323-.335-.445-.34-.116-.007-.247-.007-.379-.007a.729.729 0 0 0-.528.247c-.182.198-.692.678-.692 1.654 0 .976.71 1.916.81 2.049.098.132 1.394 2.13 3.38 2.988.472.205.84.326 1.129.417.474.15.904.129 1.244.078.38-.058 1.171-.48 1.338-.943.164-.462.164-.858.116-.943-.05-.083-.182-.132-.38-.23Z"/>
