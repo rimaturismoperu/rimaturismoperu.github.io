@@ -1,20 +1,22 @@
+import { buildIndex, buildTour, escapeHtml, formatPhone, frameStyle, HOME_MEDIA, MAX_MEDIA_BYTES, MEDIA_LIMITS, normalizeFrame, slugify } from "../lib/site-builder.js";
+
 (() => {
   "use strict";
   const API = String(window.RIMA_ADMIN_API || "").replace(/\/$/, "");
   const UNCONFIGURED = !API || API.includes("PEGA_AQUI");
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
-  const megabyte = 1024 * 1024;
   const displayNumber = new Intl.NumberFormat("es-PE");
   const lines = (value) => String(value || "").split("\n").map((item) => item.trim()).filter(Boolean);
-  const slugify = (value) => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80);
   const categoryLabels = { huaylas: "Callejón de Huaylas", conchucos: "Callejón de Conchucos", lima: "Salidas desde Lima" };
   const imageFallback = "../assets/gallery/equipo-chacas.webp";
 
   let state = null;
   let catalogSha = "";
   let selectedSlug = "";
-  let uploads = new Map();
+  const uploads = new Map();
+  let storageUsed;
+  let storageMaximum = MAX_MEDIA_BYTES;
   let busy = false;
 
   const loginView = $("#login-view");
@@ -24,6 +26,7 @@
   const loginMessage = $("#login-message");
   const tourEditor = $("#tour-editor");
   const contactEditor = $("#contact-editor");
+  const homeEditor = $("#home-media-editor");
   const statsEditor = $("#stats-editor");
   const passwordEditor = $("#password-editor");
   const recoveryForm = $("#recover-password-form");
@@ -31,6 +34,19 @@
   const loadingPanel = $("#loading-panel");
   const publishMessage = $("#publish-message");
   const confirmDialog = $("#confirm-dialog");
+  const optionsSearch = $("#option-search");
+  const optionButtons = $$("[data-option]");
+  const filterOptions = () => {
+    const key = slugify(optionsSearch.value);
+    let matches = 0;
+    for (const button of optionButtons) {
+      const visible = key ? slugify(button.textContent + " " + button.dataset.option).includes(key) : true;
+      button.classList.toggle("option-filtered", !visible);
+      if (visible && !button.hidden) matches++;
+    }
+    $("#option-empty").hidden = matches > 0;
+  };
+  optionsSearch.addEventListener("input", filterOptions);
 
   if (UNCONFIGURED) {
     $("#setup-warning").hidden = false;
@@ -159,6 +175,7 @@
     loadingPanel.hidden = false;
     tourEditor.hidden = true;
     contactEditor.hidden = true;
+    homeEditor.hidden = true;
     statsEditor.hidden = true;
     passwordEditor.hidden = true;
     try {
@@ -176,12 +193,6 @@
     }
   }
 
-  function escapeHtml(value) {
-    const node = document.createElement("div");
-    node.textContent = String(value || "");
-    return node.innerHTML;
-  }
-
   function renderTourList(filter = "") {
     const term = filter.trim().toLocaleLowerCase("es");
     const list = $("#tour-list");
@@ -190,7 +201,7 @@
       const button = document.createElement("button");
       button.type = "button";
       button.className = `tour-item${tour.slug === selectedSlug ? " is-active" : ""}`;
-      const cover = tour.images?.[0]?.path ? `../${tour.images[0].path}` : imageFallback;
+      const cover = tour.images?.[0]?.path ? mediaSource(tour.images[0].path) : imageFallback;
       button.innerHTML = `<span class="tour-item__thumb"><img src="${escapeHtml(cover)}" alt="" /></span><span class="tour-item__copy"><strong>${escapeHtml(tour.name)}</strong><small>${escapeHtml(categoryLabels[tour.category] || "Experiencia")}</small></span>`;
       button.addEventListener("click", () => selectTour(tour.slug, true));
       list.append(button);
@@ -204,9 +215,11 @@
   }
 
   function selectTour(slug, scroll = false) {
+    if (scroll && busy) return;
     selectedSlug = slug;
     loadingPanel.hidden = true;
     contactEditor.hidden = true;
+    homeEditor.hidden = true;
     statsEditor.hidden = true;
     passwordEditor.hidden = true;
     tourEditor.hidden = false;
@@ -261,9 +274,11 @@
     (tour.images || []).forEach((image, index) => {
       const card = document.createElement("article");
       card.className = "image-card";
-      const src = uploads.get(image.path)?.preview || `../${image.path}`;
-      card.innerHTML = `${index === 0 ? '<span class="cover-badge">Portada</span>' : ""}<img src="${escapeHtml(src)}" alt="${escapeHtml(image.alt || "")}" /><div class="image-card__info"><input type="text" maxlength="180" value="${escapeHtml(image.alt || "")}" aria-label="Descripción de imagen" /><div class="image-card__actions"><button type="button" data-action="up">↑ Subir</button><button type="button" data-action="down">↓ Bajar</button><button class="remove" type="button" data-action="remove">Eliminar</button></div></div>`;
+      const src = mediaSource(image.path);
+      card.innerHTML = `${index === 0 ? '<span class="cover-badge">Portada</span>' : ""}<img src="${escapeHtml(src)}" alt="${escapeHtml(image.alt || "")}" style="${frameStyle(image.frame)}" /><div class="image-card__info"><input type="text" maxlength="180" value="${escapeHtml(image.alt || "")}" aria-label="Descripción de imagen" /><div class="image-card__actions"><button type="button" data-action="up">↑ Subir</button><button type="button" data-action="down">↓ Bajar</button><button type="button" data-frame>Encuadrar</button><button class="remove" type="button" data-action="remove">Eliminar</button></div></div>`;
       $("input", card).addEventListener("input", (event) => { image.alt = event.target.value; });
+      $("[data-frame]", card).addEventListener("click", () =>
+        showFrame(image.path, false, image.frame, (frame) => { image.frame = frame; renderImages(); }));
       $$('button[data-action]', card).forEach((button) => button.addEventListener("click", () => moveImage(index, button.dataset.action)));
       list.append(card);
     });
@@ -273,7 +288,7 @@
     const images = currentTour().images;
     if (action === "remove") {
       const [removed] = images.splice(index, 1);
-      if (removed && uploads.has(removed.path)) { URL.revokeObjectURL(uploads.get(removed.path).preview); uploads.delete(removed.path); }
+      if (removed) dropUnusedMedia(removed.path);
     } else {
       const target = action === "up" ? index - 1 : index + 1;
       if (target < 0 || target >= images.length) return;
@@ -282,7 +297,7 @@
     renderImages();
   }
 
-  $("#image-upload").addEventListener("change", async (event) => {
+  $("#image-upload").addEventListener("change", (event) => {
     if (busy || !currentTour()) return;
     const tour = currentTour();
     const available = 8 - (tour.images?.length || 0);
@@ -296,38 +311,62 @@
       setMessage(publishMessage, "Puedes añadir " + Math.max(0, available) + " foto(s) sin superar el máximo de 8.", "error");
       return;
     }
-    busy = true;
-    event.target.disabled = true;
-    setMessage(publishMessage, "Subiendo las fotografías originales...");
     try {
-      for (const [index, file] of files.entries()) {
-        setMessage(publishMessage, "Guardando foto " + (index + 1) + " de " + files.length + " …");
-        const result = await sendMedia(file, tour.slug, false);
-        tour.images.push({ path: result.path, alt: tour.name + " – foto " + (tour.images.length + 1) });
-        uploads.set(result.path, { preview: URL.createObjectURL(file) });
-        renderImages();
+      const limit = MEDIA_LIMITS.jpeg;
+      const media = files.map((file) => describeFile(file, false, limit));
+      checkStorage(media.reduce((sum, item) => sum + item.file.size, 0));
+      for (const item of media) {
+        tour.images.push({ path: stageMedia(item, tour.slug), alt: tour.name + " – foto " + (tour.images.length + 1) });
       }
-      setMessage(publishMessage, `${files.length} fotografía(s) lista(s). Pulsa “Guardar y publicar” para mostrarlas en la web.`, "success");
+      renderImages();
+      setMessage(publishMessage, "Fotos listas para encuadrar y revisar en la vista previa.", "success");
     } catch (error) {
       setMessage(publishMessage, error.message, "error");
     } finally {
-      busy = false;
-      event.target.disabled = false;
       event.target.value = "";
     }
   });
 
-  async function sendMedia(file, slug, video) {
+  function describeFile(file, video, limit = video ? MEDIA_LIMITS.mp4 : MEDIA_LIMITS.jpeg) {
     const fallback = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", mp4: "video/mp4" };
     const type = fallback[file.name.split(".").at(-1)?.toLowerCase()] || file.type;
     const allowed = video ? ["video/mp4"] : ["image/jpeg", "image/png", "image/webp"];
     if (!allowed.includes(type)) throw new Error(video ? "El video debe ser MP4." : "La foto debe ser JPG, PNG o WebP.");
-    const limit = video ? 10 : 4;
-    if (!file.size || file.size > limit * megabyte) throw new Error("El archivo está vacío o supera los " + limit + " MiB. No se cambió su calidad.");
-    const query = new URLSearchParams({ tour: slug, name: file.name });
-    const result = await api("/api/media?" + query, { method: "POST", headers: { "Content-Type": type }, body: file });
-    renderStorage(result.usedBytes, result.maximumBytes);
-    return result;
+    if (!file.size) throw new Error("El archivo está vacío.");
+    if (file.size > limit) throw new Error("El archivo supera los " + limit / 1024 ** 2 + " MiB. El original no se cargó.");
+    return { file, type };
+  }
+
+  const mediaSource = (path) => uploads.get(path)?.preview || "/" + path;
+
+  function mediaFields(catalog) {
+    return [
+      ...catalog.tours.flatMap((tour) => [...tour.images.map((image) => [image, "path"]), [tour, "video"]]),
+      ...Object.values(catalog.site.homeMedia || {}).flatMap((item) => [[item, "path"], [item, "poster"]]),
+    ];
+  }
+
+  function dropUnusedMedia(path) {
+    const item = uploads.get(path);
+    if (!item || mediaFields(state).some(([record, key]) => record[key] === path)) return;
+    URL.revokeObjectURL(item.preview);
+    uploads.delete(path);
+    renderStorage();
+  }
+
+  function checkStorage(bytes, replaced = "") {
+    if (!Number.isFinite(storageUsed)) return;
+    const pending = [...uploads].reduce((sum, [path, item]) => sum + (path === replaced ? 0 : item.file?.size || 0), 0);
+    if (storageUsed + pending + bytes > storageMaximum) throw new Error("La carga superaría el límite de 1 GB. Libera espacio antes de añadir el archivo.");
+  }
+
+  function stageMedia(item, slug) {
+    const id = crypto.randomUUID().replaceAll("-", "").slice(0, 16);
+    const extension = item.type.split("/")[1].replace("jpeg", "jpg");
+    const path = "assets/uploads/borrador-" + id + "." + extension;
+    uploads.set(path, { ...item, slug, id, preview: URL.createObjectURL(item.file) });
+    renderStorage();
+    return path;
   }
 
   function renderVideo() {
@@ -336,46 +375,61 @@
     const path = tour?.video;
     preview.hidden = !path;
     $("#remove-video").hidden = !path;
+    $("#frame-tour-video").hidden = !path;
+    preview.style.cssText = frameStyle(tour?.videoFrame);
     if (path) {
-      const next = uploads.get(path)?.preview || "/" + path;
+      const next = mediaSource(path);
       if (preview.getAttribute("src") !== next) preview.src = next;
     } else if (preview.hasAttribute("src")) { preview.removeAttribute("src"); preview.load(); }
   }
 
-  function renderStorage(used, maximum) {
-    if (!Number.isFinite(used) || !Number.isFinite(maximum)) return;
-    $("#media-usage").textContent = "Archivos activos: " + displayNumber.format(Math.round(used / 1_000_000)) + " MB de " + displayNumber.format(maximum / 1_000_000) + " MB.";
+  function renderStorage(used = storageUsed, maximum = storageMaximum) {
+    if (Number.isFinite(used)) storageUsed = used;
+    if (Number.isFinite(maximum)) storageMaximum = maximum;
+    const pending = [...uploads.values()].reduce((sum, item) => sum + (item.file?.size || 0), 0);
+    const mb = (bytes) => displayNumber.format(Math.round(bytes / 100_000) / 10) + " MB";
+    const text = Number.isFinite(storageUsed) ? "Almacenamiento usado: " + mb(storageUsed) + " de " + mb(storageMaximum) + "." : "Límite de archivos activos: 1 GB.";
+    for (const id of ["#media-usage", "#home-media-usage"]) $(id).textContent = text + (pending ? " Por cargar: " + mb(pending) + "." : "");
   }
 
   async function refreshStorage() {
     try { const result = await api("/api/storage"); renderStorage(result.usedBytes, result.maximumBytes); } catch { /* El almacenamiento opcional no bloquea el catálogo. */ }
   }
 
-  $("#video-upload").addEventListener("change", async (event) => {
+  $("#video-upload").addEventListener("change", (event) => {
     const tour = currentTour();
     const file = event.target.files[0];
     if (busy || !tour || !file) return;
-    busy = true;
-    event.target.disabled = true;
-    setMessage(publishMessage, "Subiendo el MP4 original…");
     try {
-      const result = await sendMedia(file, tour.slug, true);
-      tour.video = result.path;
-      uploads.set(result.path, { preview: URL.createObjectURL(file) });
+      const original = describeFile(file, true);
+      const oldPath = tour.video;
+      checkStorage(file.size, oldPath);
+      tour.video = stageMedia(original, tour.slug);
+      dropUnusedMedia(oldPath);
       renderVideo();
-      setMessage(publishMessage, "Video listo. Pulsa “Guardar y publicar” para mostrarlo en este tour.", "success");
+      setMessage(publishMessage, "Video listo para encuadrar y revisar en la vista previa.", "success");
     } catch (error) { setMessage(publishMessage, error.message, "error"); }
-    finally { busy = false; event.target.disabled = false; event.target.value = ""; }
+    finally { event.target.value = ""; }
+  });
+
+  $("#frame-tour-video").addEventListener("click", () => {
+    const tour = currentTour();
+    if (tour?.video) showFrame(tour.video, true, tour.videoFrame, (frame) => { tour.videoFrame = frame; renderVideo(); });
   });
 
   $("#remove-video").addEventListener("click", () => {
     if (busy || !currentTour()) return;
-    currentTour().video = "";
+    const tour = currentTour();
+    const path = tour.video;
+    tour.video = "";
+    delete tour.videoFrame;
+    dropUnusedMedia(path);
     renderVideo();
     setMessage(publishMessage, "Video retirado. Pulsa “Guardar y publicar” para confirmar.", "success");
   });
 
   $("#add-tour-button").addEventListener("click", () => {
+    if (!state || busy) return;
     if (state.tours.length >= 28) {
       alert("El panel admite hasta 28 experiencias para mantenerse dentro del plan gratuito.");
       return;
@@ -388,13 +442,11 @@
 
   $("#delete-tour-button").addEventListener("click", async () => {
     const tour = currentTour();
-    if (!tour) return;
+    if (!tour || busy) return;
     const confirmed = await confirmAction("Eliminar experiencia", `Se eliminará “${tour.name}”, su página y sus fotografías cargadas desde el panel. Esta acción se aplicará al publicar.`);
     if (!confirmed) return;
-    for (const path of [...(tour.images || []).map((image) => image.path), tour.video]) {
-      if (uploads.has(path)) { URL.revokeObjectURL(uploads.get(path).preview); uploads.delete(path); }
-    }
     state.tours = state.tours.filter((item) => item.slug !== tour.slug);
+    for (const path of [...tour.images.map((image) => image.path), tour.video]) dropUnusedMedia(path);
     selectedSlug = state.tours[0]?.slug || "";
     renderTourList();
     if (selectedSlug) selectTour(selectedSlug); else showContactSettings();
@@ -420,14 +472,16 @@
   $("#contact-settings-button").addEventListener("click", showContactSettings);
 
   function showContactSettings() {
+    if (!state || busy) return;
     selectedSlug = "";
     loadingPanel.hidden = true;
     tourEditor.hidden = true;
+    homeEditor.hidden = true;
     statsEditor.hidden = true;
     passwordEditor.hidden = true;
     contactEditor.hidden = false;
     renderTourList($("#tour-search").value);
-    ["whatsapp", "whatsappDisplay", "email"].forEach((name) => { contactEditor.elements[name].value = state.site[name] || ""; });
+    ["whatsapp", "whatsappDisplay", "email", "claimsBookUrl"].forEach((name) => { contactEditor.elements[name].value = state.site[name] || ""; });
     setMessage($("#contact-message"));
     showEditor(contactEditor);
   }
@@ -435,6 +489,121 @@
   function showEditor(editor) {
     if (window.matchMedia("(max-width:720px)").matches) editor.scrollIntoView({ block: "start" });
     else window.scrollTo({ top: 0 });
+  }
+
+  const homeSelect = $("#home-media-select");
+  for (const [key, media] of Object.entries(HOME_MEDIA)) homeSelect.add(new Option(media.label, key));
+  function selectedHomeMedia() {
+    return state.site.homeMedia[homeSelect.value];
+  }
+
+  function showHomeMedia() {
+    if (!state || busy) return;
+    selectedSlug = "";
+    loadingPanel.hidden = true;
+    tourEditor.hidden = true;
+    contactEditor.hidden = true;
+    statsEditor.hidden = true;
+    passwordEditor.hidden = true;
+    homeEditor.hidden = false;
+    renderTourList($("#tour-search").value);
+    renderHomeMediaForm();
+    setMessage($("#home-media-message"));
+    showEditor(homeEditor);
+  }
+
+  function renderHomeMediaForm() {
+    const media = selectedHomeMedia();
+    const isVideo = Boolean(media.poster);
+    const image = $("#home-photo-preview");
+    const video = $("#home-video-preview");
+    image.hidden = isVideo;
+    video.hidden = !isVideo;
+    if (isVideo) {
+      const src = mediaSource(media.path);
+      if (video.getAttribute("src") !== src) video.src = src;
+      video.poster = mediaSource(media.poster);
+      video.style.cssText = frameStyle(media.frame);
+    } else {
+      if (video.hasAttribute("src")) { video.removeAttribute("src"); video.load(); }
+      image.src = mediaSource(media.path);
+      image.alt = media.alt;
+      image.style.cssText = frameStyle(media.frame);
+    }
+    $("#home-media-alt-label").hidden = isVideo;
+    $("#home-media-title-label").hidden = !isVideo;
+    $("#home-media-caption-label").hidden = !Object.hasOwn(media, "caption");
+    $("#home-poster-label").hidden = !isVideo;
+    $("#home-media-alt").value = media.alt || "";
+    $("#home-media-title").value = media.title || "";
+    $("#home-media-caption").value = media.caption || "";
+    $("#home-media-upload").accept = isVideo ? "video/mp4,.mp4" : "image/jpeg,image/png,image/webp";
+    $("#home-upload-text").textContent = isVideo ? "Reemplazar video" : "Reemplazar foto";
+  }
+
+  $("#home-media-button").addEventListener("click", showHomeMedia);
+  homeSelect.addEventListener("change", () => { renderHomeMediaForm(); setMessage($("#home-media-message")); });
+  for (const field of ["alt", "title", "caption"]) {
+    $("#home-media-" + field).addEventListener("input", (event) => { selectedHomeMedia()[field] = event.target.value; });
+  }
+  for (const [id, field] of [["#home-media-upload", "path"], ["#home-poster-upload", "poster"]]) {
+    $(id).addEventListener("change", (event) => {
+      const file = event.target.files[0];
+      if (!file || busy) return;
+      const media = selectedHomeMedia();
+      const message = $("#home-media-message");
+      try {
+        const original = describeFile(file, field === "path" && Boolean(media.poster));
+        const old = media[field];
+        checkStorage(file.size, old);
+        media[field] = stageMedia(original, "inicio-" + homeSelect.value);
+        dropUnusedMedia(old);
+        renderHomeMediaForm();
+        setMessage(message, "Archivo listo para la vista previa.", "success");
+      } catch (error) {
+        setMessage(message, error.message, "error");
+      } finally { event.target.value = ""; }
+    });
+  }
+
+  $("#home-frame-button").addEventListener("click", () => {
+    const media = selectedHomeMedia();
+    showFrame(media.path, Boolean(media.poster), media.frame, (frame) => { media.frame = frame; renderHomeMediaForm(); });
+  });
+  homeEditor.addEventListener("submit", (event) => { event.preventDefault(); void publish($("#home-media-message")); });
+
+  const frameDialog = $("#frame-dialog");
+  const frameForm = $("#frame-form");
+  const framePhoto = $("#frame-photo");
+  const frameVideo = $("#frame-video");
+  const frameValues = () => Object.fromEntries(new FormData(frameForm));
+  function updateFrame() {
+    const value = frameValues();
+    const style = frameStyle(value);
+    $(".frame-controls", frameForm).hidden = value.fit === "contain";
+    framePhoto.style.cssText = style;
+    frameVideo.style.cssText = style;
+  }
+  function fillFrame(frame) {
+    for (const [name, value] of Object.entries(frame)) frameForm.elements[name].value = value;
+    updateFrame();
+  }
+  frameForm.addEventListener("input", updateFrame);
+  $("#frame-reset").addEventListener("click", () => fillFrame({ fit: frameForm.elements.fit.value, x: 50, y: 50, zoom: 1 }));
+  function showFrame(path, video, frame, apply) {
+    if (busy) return;
+    framePhoto.hidden = video;
+    frameVideo.hidden = !video;
+    (video ? frameVideo : framePhoto).src = mediaSource(path);
+    fillFrame(normalizeFrame(frame) || { fit: "cover", x: 50, y: 50, zoom: 1 });
+    frameDialog.returnValue = "";
+    frameDialog.addEventListener("close", () => {
+      if (frameDialog.returnValue === "apply") apply(normalizeFrame(frameValues()));
+      framePhoto.removeAttribute("src");
+      frameVideo.removeAttribute("src");
+      if (video) frameVideo.load();
+    }, { once: true });
+    frameDialog.showModal();
   }
 
   function statsTable(title, kind, rows) {
@@ -451,7 +620,19 @@
     $("#stats-data").hidden = true;
     setMessage(status, "Cargando estadísticas…");
     try {
-      const data = await api("/api/stats?periodo=" + encodeURIComponent($("#stats-period").value));
+      const period = $("#stats-period").value;
+      const query = new URLSearchParams({ periodo: period });
+      if (period === "personalizado") {
+        const start = $("#stats-start");
+        const end = $("#stats-end");
+        if (!start.value || !end.value || !start.validity.valid || !end.validity.valid || start.value > end.value) {
+          setMessage(status, "Elige fechas válidas. La fecha inicial debe ser igual o anterior a la final.", "error");
+          return;
+        }
+        query.set("desde", start.value);
+        query.set("hasta", end.value);
+      }
+      const data = await api("/api/stats?" + query);
       if (requestId !== statsRequest) return;
       if (!data.enabled) { setMessage(status, "Las estadísticas aún no están activadas."); return; }
       $("#counts-views").textContent = displayNumber.format(Number(data.totals?.views || 0));
@@ -460,20 +641,40 @@
       $("#stats-breakdowns").innerHTML = sections.map(([name, key]) => statsTable(name, key, data[key])).join("");
       $("#stats-data").hidden = false;
       setMessage(status, data.start + " a " + data.end + " · hora de Perú");
+      if (period !== "personalizado" && !$("#stats-start").value) {
+        $("#stats-start").value = data.start;
+        $("#stats-end").value = data.end;
+      }
     } catch (error) { if (requestId === statsRequest) setMessage(status, error.message, "error"); }
   }
 
   $("#stats-button").addEventListener("click", () => {
-    if (!state) return;
+    if (!state || busy) return;
     tourEditor.hidden = true;
     contactEditor.hidden = true;
+    homeEditor.hidden = true;
     passwordEditor.hidden = true;
     loadingPanel.hidden = true;
     statsEditor.hidden = false;
     showEditor(statsEditor);
     void refreshStats();
   });
-  $("#stats-period").addEventListener("change", refreshStats);
+  const statsRange = $("#stats-range");
+  $("#stats-period").addEventListener("change", (event) => {
+    const custom = event.target.value === "personalizado";
+    statsRange.hidden = !custom;
+    if (!custom) return void refreshStats();
+    const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Lima", year: "numeric", month: "2-digit", day: "2-digit" })
+      .formatToParts(new Date());
+    const calendar = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+    const today = calendar.year + "-" + calendar.month + "-" + calendar.day;
+    $("#stats-start").max = today;
+    $("#stats-end").max = today;
+    statsRequest++;
+    $("#stats-data").hidden = true;
+    setMessage($("#stats-status"), "Elige las fechas y aplica el período.");
+  });
+  statsRange.addEventListener("submit", (event) => { event.preventDefault(); void refreshStats(); });
   $("#stats-refresh").addEventListener("click", refreshStats);
 
   $("#password-settings-button").addEventListener("click", () => {
@@ -481,6 +682,7 @@
     loadingPanel.hidden = true;
     tourEditor.hidden = true;
     contactEditor.hidden = true;
+    homeEditor.hidden = true;
     statsEditor.hidden = true;
     passwordEditor.hidden = false;
     setMessage($("#change-password-message"));
@@ -511,46 +713,160 @@
     }
   });
 
-  contactEditor.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const digits = contactEditor.elements.whatsapp.value.replace(/\D/g, "");
-    if (digits.length < 10 || !contactEditor.elements.email.validity.valid) return setMessage($("#contact-message"), "Revisa el número de WhatsApp y el correo.", "error");
-    state.site.whatsapp = digits;
-    state.site.whatsappDisplay = contactEditor.elements.whatsappDisplay.value.trim();
-    state.site.email = contactEditor.elements.email.value.trim().toLowerCase();
-    await publish($("#contact-message"));
+  const contactInputs = contactEditor.elements;
+  contactInputs.whatsapp.addEventListener("input", () => {
+    const digits = contactInputs.whatsapp.value.replace(/\D/g, "");
+    contactInputs.whatsappDisplay.value = digits ? formatPhone(digits) : "";
   });
 
-  async function publish(messageElement) {
+  function contactDraft() {
+    if (!contactEditor.reportValidity()) return null;
+    const whatsapp = contactInputs.whatsapp.value.replace(/\D/g, "");
+    try {
+      if (!/^51\d{9}$/.test(whatsapp)) throw new Error("El WhatsApp debe comenzar con 51 y tener 11 dígitos.");
+      const book = new URL(contactInputs.claimsBookUrl.value.trim());
+      if (book.protocol !== "https:" || book.username || book.password) throw new Error("Escribe el enlace público del Libro de Reclamaciones con https://.");
+      return { whatsapp, whatsappDisplay: formatPhone(whatsapp), claimsBookUrl: book.href, email: contactInputs.email.value.trim().toLowerCase() };
+    } catch (error) {
+      setMessage($("#contact-message"), error.message, "error");
+      return null;
+    }
+  }
+
+  contactEditor.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const changes = contactDraft();
+    if (changes) void publish($("#contact-message"), changes);
+  });
+
+  const previewDialog = $("#preview-dialog");
+  const previewFrame = $("#site-preview");
+  const previewStatus = $("#preview-status");
+  let previewRequest = 0;
+  let previewTarget;
+
+  function positionPreview() {
+    previewFrame.contentDocument?.querySelector(previewTarget)?.scrollIntoView({ block: "center" });
+  }
+
+  function previewSize(size) {
+    previewFrame.classList.toggle("is-mobile", size === "mobile");
+    for (const button of $$("[data-preview-size]")) button.setAttribute("aria-pressed", String(button.dataset.previewSize === size));
+    requestAnimationFrame(positionPreview);
+  }
+  for (const button of $$("[data-preview-size]")) button.addEventListener("click", () => previewSize(button.dataset.previewSize));
+  previewDialog.addEventListener("close", () => { previewRequest++; previewFrame.onload = null; previewFrame.removeAttribute("srcdoc"); });
+
+  function preparePreviewDocument(html, path, stylesheet) {
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    for (const element of doc.querySelectorAll('script,base,link[rel="preload"]')) element.remove();
+    const base = doc.createElement("base");
+    base.href = new URL(path, location.origin).href;
+    doc.head.prepend(base);
+    if (stylesheet) doc.querySelector('link[rel="stylesheet"]')?.setAttribute("href", stylesheet);
+
+    for (const element of doc.querySelectorAll("[src], [poster]")) {
+      for (const attribute of ["src", "poster"]) {
+        const value = element.getAttribute(attribute);
+        if (!value) continue;
+        const url = new URL(value, base.href);
+        if (url.origin !== location.origin) continue;
+        const local = uploads.get(url.pathname.slice(1));
+        if (local) element.setAttribute(attribute, local.preview);
+      }
+    }
+    for (const video of doc.querySelectorAll("video")) video.preload = "none";
+    return "<!doctype html>" + doc.documentElement.outerHTML;
+  }
+
+  async function showPreview(kind) {
+    if (!state || busy) return;
+    const contact = kind === "contact" ? contactDraft() : null;
+    if (kind === "contact" && !contact) return;
+    const draft = structuredClone(state);
+    if (contact) Object.assign(draft.site, contact);
+    const tour = draft.tours.find((item) => item.slug === selectedSlug);
+    const showTour = kind === "tour" && tour;
+    const path = showTour ? "/tours/" + tour.slug : "/";
+    const key = homeSelect.value;
+    previewTarget = kind === "contact" ? "#contacto" : kind === "media" ?
+      `[data-home-photo="${key}"], [data-home-player="${key}"]` : ".detail-hero";
+    const serial = ++previewRequest;
+    previewStatus.textContent = "Preparando la vista previa…";
+    previewDialog.showModal();
+    previewSize("desktop");
+    try {
+      const result = await fetch("/", { cache: "no-cache" });
+      if (!result.ok) throw new Error("No se pudo cargar la plantilla de la página de inicio.");
+      const template = await result.text();
+      const stylesheet = new DOMParser().parseFromString(template, "text/html")
+        .querySelector('link[rel="stylesheet"]')?.getAttribute("href");
+      const html = showTour ? buildTour(tour, draft) : buildIndex(template, draft);
+      if (serial !== previewRequest) return;
+      previewFrame.onload = () => {
+        const doc = previewFrame.contentDocument;
+        doc?.addEventListener("click", (event) => { if (event.target.closest?.("a")) event.preventDefault(); });
+        positionPreview();
+      };
+      previewFrame.srcdoc = preparePreviewDocument(html, path, stylesheet);
+      previewStatus.textContent = "Cambios pendientes de publicación.";
+    } catch (error) {
+      if (serial === previewRequest) previewStatus.textContent = error.message;
+    }
+  }
+  for (const button of $$("[data-preview]")) button.addEventListener("click", () => void showPreview(button.dataset.preview));
+
+  async function uploadDrafts(draft, message) {
+    const fields = mediaFields(draft);
+    const pending = [...uploads].filter(([path, item]) => item.file && fields.some(([record, key]) => record[key] === path));
+    for (const [index, [path, item]] of pending.entries()) {
+      setMessage(message, "Cargando archivo original " + (index + 1) + " de " + pending.length + "…");
+      const query = new URLSearchParams({ tour: item.slug, name: item.file.name, id: item.id });
+      const result = await api("/api/media?" + query, { method: "POST", headers: { "Content-Type": item.type }, body: item.file });
+      for (const [record, key] of [...fields, ...mediaFields(state)]) if (record[key] === path) record[key] = result.path;
+      uploads.delete(path);
+      uploads.set(result.path, { preview: item.preview });
+      renderStorage(result.usedBytes, result.maximumBytes);
+    }
+  }
+
+  async function publish(messageElement, contact = null) {
     if (busy) return;
     const confirmed = await confirmAction("Publicar cambios", "La página pública se actualizará automáticamente. Puede tardar entre 1 y 5 minutos en verse.");
     if (!confirmed) return;
-    finalizeNewTourSlugs();
+    const draft = structuredClone(state);
+    if (contact) Object.assign(draft.site, contact);
+    const renamed = finalizeNewTourSlugs(draft);
     busy = true;
-    $$("button[type='submit']").forEach((button) => { button.disabled = true; });
+    const controls = $$(".workspace input:enabled, .workspace select:enabled, .workspace textarea:enabled, .workspace button:enabled");
+    controls.forEach((control) => { control.disabled = true; });
     setMessage(messageElement, "Guardando y publicando...");
     try {
-      state.tours.forEach((tour, index) => { tour.order = index + 1; });
-      const result = await api("/api/publish", { method: "POST", body: JSON.stringify({ state, catalogSha }) });
+      await uploadDrafts(draft, messageElement);
+      draft.tours.forEach((tour, index) => { tour.order = index + 1; });
+      setMessage(messageElement, "Publicando los cambios…");
+      const result = await api("/api/publish", { method: "POST", body: JSON.stringify({ state: draft, catalogSha }) });
       state = result.state;
       catalogSha = result.catalogSha || "";
-      for (const item of uploads.values()) URL.revokeObjectURL(item.preview);
-      uploads = new Map();
+      if (renamed.has(selectedSlug)) selectedSlug = renamed.get(selectedSlug);
+      for (const path of uploads.keys()) dropUnusedMedia(path);
       renderTourList();
       if (selectedSlug && !tourEditor.hidden) fillTourForm();
+      if (!homeEditor.hidden) renderHomeMediaForm();
       void refreshStorage();
       setMessage(messageElement, "¡Listo! Cambios enviados. La página se actualizará en 1 a 5 minutos.", "success");
     } catch (error) {
       setMessage(messageElement, error.message, "error");
     } finally {
       busy = false;
-      $$("button[type='submit']").forEach((button) => { button.disabled = false; });
+      controls.forEach((control) => { control.disabled = false; });
     }
   }
 
-  function finalizeNewTourSlugs() {
-    const used = new Set(state.tours.map((tour) => tour.slug));
-    state.tours.forEach((tour) => {
+  function finalizeNewTourSlugs(draft) {
+    const renamed = new Map();
+    const used = new Set(draft.tours.map((tour) => tour.slug));
+    draft.tours.forEach((tour) => {
       if (!/^nueva-experiencia-\d+(?:-2)*$/.test(tour.slug)) return;
       const oldSlug = tour.slug;
       used.delete(oldSlug);
@@ -562,14 +878,16 @@
       tour.slug = next;
       tour.id = next;
       used.add(next);
-      if (selectedSlug === oldSlug) selectedSlug = next;
+      renamed.set(oldSlug, next);
     });
+    return renamed;
   }
 
   if (!UNCONFIGURED) {
     void api("/api/password/status").then(({ canChange, canRecover }) => {
       $("#forgot-password").hidden = !canRecover;
       $("#password-settings-button").hidden = !canChange;
+      filterOptions();
     }).catch(() => {});
     if (!resetToken && sessionStorage.getItem("rima_admin_token")) openDashboard();
   }
