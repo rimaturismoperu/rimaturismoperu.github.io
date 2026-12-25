@@ -40,3 +40,46 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+
+.option-search { margin: 14px 0 4px; flex: 0 0 auto; }
+.sidebar-link.option-filtered { display: none; }
+.option-empty { margin: 5px 0; }
+.field-actions, .stats-range { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.stats-range { align-items: end; }
+.stats-range label { min-width: 9rem; }
+.stats-range .button { margin-bottom: 0; }
+.editor__footer .field-actions { justify-content: flex-end; }
+.image-card__actions { flex-wrap: wrap; }
+.media-editor-grid { display: grid; gap: 24px; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); margin-top: 16px; }
+.media-panel { display: grid; gap: 10px; align-content: start; }
+.media-panel .button { justify-self: start; }
+.media-panel :is(img, video), .frame-screen :is(img, video) {
+  width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 13px; background: #102c25;
+}
+.media-editor-fields { min-width: 0; }
+.preview-dialog, .frame-dialog {
+  border: 1px solid var(--line); border-radius: 20px; padding: 18px; background: #fffdf9;
+  max-height: calc(100dvh - 20px); box-shadow: var(--shadow);
+}
+.preview-dialog { width: min(1120px, calc(100vw - 20px)); }
+.frame-dialog { width: min(620px, calc(100vw - 20px)); }
+.preview-dialog::backdrop, .frame-dialog::backdrop { background: rgba(6, 31, 26, .65); }
+.preview-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: center; margin-bottom: 10px; }
+.preview-toolbar h2, .frame-dialog h2 { font-size: 1.5rem; margin: 0 0 4px; }
+.preview-toolbar p { margin: 0; font-size: .9rem; }
+.preview-toolbar form { margin: 0; }
+.preview-toolbar [aria-pressed="true"] { background: #143f32; color: #fff; }
+#site-preview { display: block; width: 100%; height: min(72dvh, 740px); margin: auto; border: 1px solid var(--line); background: #fff; }
+#site-preview.is-mobile { width: min(100%, 390px); }
+.frame-screen { margin: 12px 0 14px; }
+.frame-screen :is(img, video) { max-height: 38dvh; }
+.frame-controls { display: grid; gap: 7px; margin: 10px 0; }
+.frame-controls input { padding: 0; min-height: 28px; accent-color: #176541; }
+.frame-dialog .field-actions { justify-content: flex-end; margin-top: 10px; }
+@media (max-width: 720px) {
+  .media-editor-grid { grid-template-columns: 1fr; gap: 16px; }
+  .preview-dialog, .frame-dialog { padding: 12px; }
+  .preview-toolbar .button { min-height: 40px; padding-inline: 12px; font-size: .88rem; }
+  .editor__footer .field-actions { justify-content: stretch; }
+  .editor__footer .field-actions > .button { flex: 1 1 auto; }
+}
